@@ -4,7 +4,7 @@ Un time tracker personale ispirato a Toggl Track (desktop). Registra in automati
 
 **Obiettivo principale: un tracking accurato e completo.** L'app raccoglie i dati e mostra cosa è successo. **L'analisi vera si fa fuori dall'app**, con i dati esportati o letti da Drive (in futuro con la skill `/life-recap`).
 
-> Stato: solo progettazione. Non c'è ancora codice.
+> Stato: **step 1 (tracker) implementato su Mac**, in verifica. Windows scritto ma non ancora provato su una macchina reale.
 
 ---
 
@@ -59,7 +59,7 @@ Fuori scope: categorizzazione automatica, analisi e insight dentro l'app, import
 | URL browser (Windows) | crate `uiautomation` | Legge la barra degli indirizzi di Chrome, Edge e Brave, senza estensioni da installare. |
 | Dominio dall'URL | crate `psl` (Public Suffix List) | Riduce `old.reddit.com` e `www.reddit.com` a `reddit.com`, e `support.industry.siemens.com` a `siemens.com`. |
 | Inattività | `user-idle` | Secondi dall'ultimo input. |
-| Blocco schermo e sospensione | notifiche dell'OS (vedi §8) | Senza, il tempo con lo schermo bloccato verrebbe contato. |
+| Blocco schermo e sospensione | controllo ad ogni lettura (vedi §9) | Senza, il tempo con lo schermo bloccato verrebbe contato. |
 | Tray e autostart | tray di Tauri, `tauri-plugin-autostart` | |
 | Token Google | `keyring` | Portachiavi macOS / Windows Credential Manager. |
 | Grafici | `recharts` | |
@@ -257,20 +257,22 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT 
   - "Registrazione schermo", senza cui i titoli delle finestre (e quindi i workspace VS Code) non sono leggibili;
   - "Automazione" per ciascun browser, per leggere gli URL.
   - Al primo avvio una schermata guidata li richiede e controlla se sono stati concessi.
-- **Blocco e sospensione**: notifiche `com.apple.screenIsLocked` / `screenIsUnlocked` e `NSWorkspace` willSleep/didWake.
-- **Firefox**: non espone l'URL, quindi si usa il titolo della pagina come contesto.
+- **Blocco**: a ogni lettura si controlla `CGSessionCopyCurrentDictionary` → `CGSSessionScreenIsLocked`.
+- **Sospensione** (uguale su Windows): se tra due letture passano più di 15 secondi, il PC era sospeso e l'evento si chiude all'ultima lettura. Più semplice e affidabile che ascoltare le notifiche dell'OS.
+- **Firefox**: non espone l'URL su Mac, quindi niente contesto (il titolo resta salvato). Usare i titoli come contesto frammenterebbe troppo.
+- **Titolo VS Code su Mac**: è `file — workspace`, senza il nome dell'app in fondo. Il parser gestisce entrambi i formati.
 - **Firma**: senza un Apple Developer account (99 €/anno), l'app si apre con tasto destro → Apri. ⚠️ Con build non firmate macOS può **revocare i permessi a ogni aggiornamento**.
 - **Portable**: il `.app` è già autonomo, si distribuisce in `.zip` o `.dmg`.
 
 ### Windows
 - Titoli e URL (con UI Automation) leggibili senza permessi speciali.
-- **Blocco e sospensione**: `WTSRegisterSessionNotification` e `WM_POWERBROADCAST`.
+- **Blocco**: `OpenInputDesktop` / `SwitchDesktop` falliscono mentre è attiva la schermata di blocco. **Sospensione**: come su Mac (salto tra due letture).
 - **WebView2**: preinstallato su Windows 10 e 11.
 - **Portable**: `.exe` autonomo in uno zip. **SmartScreen** senza firma: "Ulteriori informazioni" → "Esegui comunque".
 
 ### Dove stanno i dati
 - Se accanto all'eseguibile c'è `portable.txt`, i dati vanno in `./data/` accanto all'app.
-- Altrimenti vanno nella cartella standard dell'OS (`%APPDATA%\tg_tracker`, `~/Library/Application Support/tg_tracker`).
+- Altrimenti vanno nella cartella standard dell'OS: `~/Library/Application Support/dev.peppos.tgtracker` (Mac), `%APPDATA%\dev.peppos.tgtracker` (Windows). Le build di sviluppo usano lo stesso percorso con suffisso `-dev`.
 - Il token Google resta sempre nel keyring dell'OS.
 
 ### Build
@@ -286,10 +288,10 @@ tg_tracker/
 ├── src/                     # UI React (solo viste)
 │   └── views/               # Calendar, List, Dashboard, Settings
 ├── src-tauri/src/
-│   ├── main.rs              # setup, tray, comandi esposti alla UI
-│   ├── tracker/             # loop, window, browser_url_{mac,win}, idle, lock
+│   ├── lib.rs               # setup, tray, comandi esposti alla UI
+│   ├── tracker/             # mod.rs (loop + logica testata), mac.rs, windows.rs
 │   ├── context.rs           # normalizzazione nomi app, dominio, workspace VS Code
-│   ├── db/                  # schema, migrazioni, query
+│   ├── db.rs                # schema, migrazioni, query
 │   ├── summary.rs           # sessioni + riepilogo gerarchico (§4) + dashboard (§6)
 │   ├── sync/                # drive.rs (API + OAuth), merge.rs
 │   └── io/                  # export.rs, import.rs
@@ -316,8 +318,8 @@ tg_tracker/
 
 ### Setup
 - **Repo Git privato su GitHub** fin dal primo commit: serve per la CI e per spostare il codice tra le macchine.
-- **Mac**: Xcode Command Line Tools, Rust (`rustup`), Node LTS, `pnpm`.
-- **Windows** (PC fisico o VM): Rust (toolchain MSVC), Visual Studio Build Tools con "Sviluppo desktop con C++", Node LTS, `pnpm`, Git. Opzioni per la macchina:
+- **Mac**: Xcode Command Line Tools, Rust (`rustup`), Node LTS, npm. L'utente installa i tool con **Homebrew**.
+- **Windows** (PC fisico o VM): Rust (toolchain MSVC), Visual Studio Build Tools con "Sviluppo desktop con C++", Node LTS, npm, Git. Opzioni per la macchina:
   - un PC Windows fisico, la soluzione migliore;
   - una VM sul Mac (Parallels o UTM con Windows 11 ARM). Va bene per sviluppo e test, ma l'URL dei browser e il blocco schermo vanno comunque verificati su un PC vero prima di usarla ogni giorno.
 - Claude Code installato su **entrambe** le macchine, con lo stesso repo e lo stesso CLAUDE.md. Su Windows si fa `git pull`, si prova e si correggono lì i problemi specifici di Windows.
@@ -335,7 +337,7 @@ tg_tracker/
 - Le build di sviluppo usano una **cartella dati separata** (`tg_tracker-dev`) e una **cartella Drive separata** (`tg_tracker-dev/`), così i test non sporcano i dati reali.
 
 ### Permessi macOS durante lo sviluppo
-- Con `tauri dev` macOS può attribuire i permessi al terminale o a VS Code invece che all'app. Se il titolo della finestra risulta vuoto, va concessa "Registrazione schermo" anche a quell'app.
+- Con `npm run tauri dev` lanciato dal terminale di VS Code, macOS attribuisce i permessi a **VS Code** (verificato): "Registrazione schermo" e "Automazione" vanno concessi a VS Code. Dopo aver concesso il permesso serve riavviare l'app.
 - Quando si inizia a usare l'app ogni giorno, conviene firmarla con un **certificato self-signed** creato in "Accesso Portachiavi". L'identità della firma resta la stessa tra una build e l'altra, così macOS non revoca i permessi a ogni aggiornamento. Gratis, senza Apple Developer account.
 
 ### Validazione di ogni step

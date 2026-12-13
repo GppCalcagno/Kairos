@@ -31,7 +31,14 @@ impl Context {
 /// `app_name` is what the OS reports ("Code", "Google Chrome", "chrome.exe"…),
 /// `process_path` is used as a fallback when the name is empty.
 pub fn normalize_app(app_name: &str, process_path: &Path) -> String {
-    let mut name = app_name.trim().to_string();
+    // Some apps put invisible characters in their name (WhatsApp starts with U+200E):
+    // without this, "‎WhatsApp" and "WhatsApp" would be two different apps.
+    let mut name: String = app_name
+        .chars()
+        .filter(|c| !c.is_control() && !is_invisible(*c))
+        .collect::<String>()
+        .trim()
+        .to_string();
     if name.is_empty() {
         name = process_path
             .file_stem()
@@ -57,6 +64,17 @@ pub fn normalize_app(app_name: &str, process_path: &Path) -> String {
         _ => return name,
     };
     known.to_string()
+}
+
+/// Zero-width and text-direction marks.
+fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// The OS lock screen showing as the foreground app, a moment before the
+/// "locked" flag is set (macOS: loginwindow, Windows: LockApp).
+pub fn is_lock_screen(app: &str) -> bool {
+    matches!(app, "loginwindow" | "LockApp" | "ScreenSaverEngine")
 }
 
 pub fn is_browser(app: &str) -> bool {
@@ -201,6 +219,9 @@ mod tests {
         assert_eq!(app("msedge"), "Edge");
         assert_eq!(app("Microsoft Edge"), "Edge");
         assert_eq!(app("Telegram"), "Telegram");
+        assert_eq!(app("\u{200E}WhatsApp"), "WhatsApp");
+        assert_eq!(app("LockApp.exe"), "LockApp");
+        assert!(is_lock_screen(&app("loginwindow")));
         assert_eq!(app("Notepad.exe"), "Notepad");
         assert_eq!(
             normalize_app("", &PathBuf::from("/Apps/Spotify.exe")),

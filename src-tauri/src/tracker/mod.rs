@@ -15,7 +15,7 @@ pub mod windows;
 #[cfg(windows)]
 pub use windows as platform;
 
-use crate::context::{context_for, is_browser, is_passive, normalize_app};
+use crate::context::{context_for, is_browser, is_lock_screen, is_passive, normalize_app};
 use crate::db::{self, Db, NewEvent};
 use rusqlite::Connection;
 use serde::Serialize;
@@ -30,6 +30,8 @@ pub const PASSIVE_IDLE_LIMIT_S: u64 = 90 * 60;
 /// Two polls further apart than this mean the computer was asleep
 /// (or the process was frozen): the open event is closed at the last poll.
 pub const GAP_LIMIT_MS: i64 = 15_000;
+/// "No foreground window" shorter than this is treated as an app switch, not a stop.
+pub const NO_WINDOW_GRACE_MS: i64 = 10_000;
 /// A browser URL is re-read when the tab title changes, or at least this often.
 const URL_REFRESH: Duration = Duration::from_secs(10);
 
@@ -86,12 +88,20 @@ impl TrackerCore {
         }
 
         let (app, title, url, idle_s) = match obs {
+            Observation::Window { app, .. } if is_lock_screen(&app) => {
+                self.open = None;
+                return Ok(status("locked", 0));
+            }
             Observation::Locked => {
                 self.open = None;
                 return Ok(status("locked", 0));
             }
             Observation::NoWindow => {
-                self.open = None;
+                // While switching app the OS briefly reports no window: keep the
+                // event open (not extended). If it lasts, close it at the last poll.
+                if self.open.as_ref().is_some_and(|o| now - o.last_ms > NO_WINDOW_GRACE_MS) {
+                    self.open = None;
+                }
                 return Ok(status("no_window", 0));
             }
             Observation::Window { app, title, url, idle_s } => (app, title, url, idle_s),
@@ -177,6 +187,8 @@ impl Observer {
             return Observation::Locked;
         }
         let Some(w) = platform::active_window() else {
+            #[cfg(debug_assertions)]
+            eprintln!("tracker: no foreground window at {}", db::now_ms());
             return Observation::NoWindow;
         };
         let app = normalize_app(&w.app_name, &w.process_path);
@@ -358,6 +370,46 @@ mod tests {
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].end_ms, 2000);
         assert_eq!(ev[1].start_ms, 60_000);
+    }
+
+    #[test]
+    fn short_no_window_during_app_switch_leaves_no_hole() {
+        let (c, mut t) = setup();
+        t.step(&c, "d", 0, win("VS Code", "a — robopack", None, 0)).unwrap();
+        t.step(&c, "d", 2000, Observation::NoWindow).unwrap();
+        t.step(&c, "d", 4000, Observation::NoWindow).unwrap();
+        t.step(&c, "d", 6000, win("WhatsApp", "WhatsApp", None, 0)).unwrap();
+        let ev = events(&c);
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0].end_ms, 6000);
+        assert_eq!(ev[1].start_ms, 6000);
+    }
+
+    #[test]
+    fn long_no_window_closes_event_at_last_poll() {
+        let (c, mut t) = setup();
+        t.step(&c, "d", 0, win("Finder", "Downloads", None, 0)).unwrap();
+        let mut now = 2000;
+        while now <= 20_000 {
+            t.step(&c, "d", now, Observation::NoWindow).unwrap();
+            now += 2000;
+        }
+        t.step(&c, "d", 22_000, win("Finder", "Downloads", None, 0)).unwrap();
+        let ev = events(&c);
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0].end_ms, 0);
+        assert_eq!(ev[1].start_ms, 22_000);
+    }
+
+    #[test]
+    fn lock_screen_app_counts_as_locked() {
+        let (c, mut t) = setup();
+        t.step(&c, "d", 0, win("VS Code", "a — robopack", None, 0)).unwrap();
+        let s = t.step(&c, "d", 2000, win("loginwindow", "", None, 0)).unwrap();
+        assert_eq!(s.state, "locked");
+        let ev = events(&c);
+        assert_eq!(ev.len(), 1);
+        assert_eq!(ev[0].app, "VS Code");
     }
 
     #[test]
