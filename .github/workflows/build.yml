@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["**.md", "assets/**"]
+    paths-ignore: ["**.md", "assets/**", "docs/**"]
   workflow_dispatch:
 
 concurrency:

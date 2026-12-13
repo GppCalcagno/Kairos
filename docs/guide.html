@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide · Kairos</title>
+  <meta name="description" content="Install Kairos on macOS or Windows, grant the permissions and learn the timeline, labels and dashboard.">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/owl.png" alt="">Kairos</a>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="./#privacy">Privacy</a>
+      <a href="guide.html">Guide</a>
+      <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>
+    </div>
+    <a class="btn primary small" href="./#download">Download</a>
+  </div>
+</nav>
+
+<div class="guide-layout">
+  <aside class="toc">
+    <div class="toc-title">On this page</div>
+    <a href="#install-macos">Install on macOS</a>
+    <a href="#install-windows">Install on Windows</a>
+    <a href="#first-steps">First steps</a>
+    <a href="#timeline">The timeline</a>
+    <a href="#labels">Labels and projects</a>
+    <a href="#manual">Time away from the computer</a>
+    <a href="#dashboard">The dashboard</a>
+    <a href="#settings">Settings</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+    <a href="#uninstall">Uninstall</a>
+  </aside>
+
+  <main class="guide">
+    <h1>Kairos guide</h1>
+    <p class="lead">Five minutes to install, then Kairos works on its own. This page covers setup and every screen of the app.</p>
+
+    <h2 id="install-macos">Install on macOS</h2>
+    <ol>
+      <li>From the <a href="https://github.com/GppCalcagno/Kairos/releases/latest">latest release</a>, download the <code>.dmg</code> file for macOS and open it.</li>
+      <li>Drag <strong>Kairos</strong> into <strong>Applications</strong>.</li>
+      <li>The first time, <strong>right click Kairos → Open</strong>, then confirm. macOS asks this because the app is not signed with a paid Apple certificate; you only do it once.</li>
+      <li>Kairos opens its window and the 🦉 owl appears in the menu bar.</li>
+    </ol>
+
+    <h3>Permissions</h3>
+    <p>Kairos needs two macOS permissions to see what you work on. It never captures your screen or your keystrokes.</p>
+    <ul>
+      <li><strong>Screen &amp; System Audio Recording</strong>: macOS hides window titles without it, so Kairos couldn't tell which VS Code project is open. If the app shows a yellow banner, click <strong>Grant permission</strong>, or go to <em>System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</em>, enable Kairos and restart it.</li>
+      <li><strong>Automation</strong>: the first time you use each browser, macOS asks whether Kairos may control it. Click <strong>Allow</strong>: Kairos only reads the address of the active tab.</li>
+    </ul>
+
+    <h2 id="install-windows">Install on Windows</h2>
+    <p>Two versions are available. Choose the installer for everyday use.</p>
+    <h3>Installer (recommended)</h3>
+    <ol>
+      <li>From the <a href="https://github.com/GppCalcagno/Kairos/releases/latest">latest release</a>, download <code>Kairos_x.y.z_x64-setup.exe</code> and run it.</li>
+      <li>If Windows says <em>"Windows protected your PC"</em>, click <strong>More info → Run anyway</strong>. It appears because the app isn't signed with a paid certificate.</li>
+      <li>Kairos starts and the owl appears in the system tray, next to the clock. If you don't see it, click the <span class="kbd">^</span> arrow in the tray.</li>
+    </ol>
+    <h3>Portable</h3>
+    <ol>
+      <li>Download <code>kairos-portable-windows.zip</code> and unzip it anywhere, even on a USB stick.</li>
+      <li>Run <code>Kairos.exe</code>. Because a <code>portable.txt</code> file sits next to it, all data is kept in a <code>data</code> folder in the same place.</li>
+    </ol>
+    <div class="callout">No special permissions are needed on Windows: titles and browser addresses are readable out of the box.</div>
+
+    <h2 id="first-steps">First steps</h2>
+    <ol>
+      <li><strong>Leave it running.</strong> Closing the window doesn't stop tracking: Kairos keeps working in the menu bar / tray. To really quit, use the owl menu → <strong>Quit</strong>.</li>
+      <li><strong>Check that it sees you.</strong> The top right of the window shows what it's tracking right now, e.g. <em>Tracking · Chrome · github.com</em>.</li>
+      <li><strong>Create your projects</strong> in the <strong>Projects</strong> tab: the <strong>+</strong> button adds one; click the color square to change its color.</li>
+      <li><strong>Forget about it.</strong> Kairos starts by itself when you log in.</li>
+    </ol>
+
+    <h2 id="timeline">The timeline</h2>
+    <p>The <strong>Timeline</strong> tab shows one day. Use <span class="kbd">‹</span> <span class="kbd">›</span> to move between days.</p>
+    <ul>
+      <li><strong>Sessions</strong> are the blocks: continuous activity, split when you're away for more than 5 minutes. Unlabeled sessions are gray and show what you did; labeled ones take their project's color.</li>
+      <li><strong>Click a session</strong> to see its summary on the right: active time, app switches, and the apps with their websites and VS Code projects. Small items are folded into <em>other</em>.</li>
+      <li><strong>Drag on the timeline</strong> to select any range, in 15-minute steps, and see what happened inside it.</li>
+      <li>The <strong>8–19</strong> switch shows only work hours, fitted to your screen. When something happened outside them, a note tells you how much. Switch it off to see the whole day.</li>
+      <li>With nothing selected, the panel summarizes the whole day.</li>
+    </ul>
+
+    <h2 id="labels">Labels and projects</h2>
+    <p>A label says what a slice of time was for: <strong>one project</strong> and an optional description.</p>
+    <ol>
+      <li>Click a session (or drag over a range).</li>
+      <li>In the <strong>Label</strong> box, choose a project and, if you like, write a description.</li>
+      <li>Click <strong>Save label</strong>.</li>
+    </ol>
+    <ul>
+      <li><strong>One label per moment.</strong> If part of a session is already labeled, the new label covers only the free part. To split a session between projects, drag over each part.</li>
+      <li><strong>Sessions still going on.</strong> If you label the session you're working in, the label follows it until it ends. Labeling a later part with another project hands over automatically; <strong>End now</strong> stops it by hand.</li>
+      <li><strong>Edit</strong> changes the project or description; <strong>Remove</strong> deletes the label. Your activity is never touched.</li>
+      <li>Projects are created and renamed only in the <strong>Projects</strong> tab. <strong>Archive</strong> hides a project from the list but keeps its labels; <strong>Delete</strong> works only for projects no label uses.</li>
+    </ul>
+
+    <h2 id="manual">Time away from the computer</h2>
+    <p>For meetings, calls or anything done away from the screen, click <strong>+ Add activity</strong> at the top of the timeline, set the times, the project and a description. It shows as a dashed block.</p>
+
+    <h2 id="dashboard">The dashboard</h2>
+    <p>The <strong>Dashboard</strong> tab shows what happened in a period: <strong>Today</strong>, <strong>Last 7 days</strong>, <strong>Last 30 days</strong> or a <strong>Custom</strong> range.</p>
+    <ul>
+      <li><strong>Active, Labeled, Unlabeled</strong>: tracked time, how much of it has a label (and what share), and what's left.</li>
+      <li><strong>Time per day</strong>: one bar per day, split by project, unlabeled time in gray on top. Hover for the details; <strong>click a day</strong> to open it in the timeline.</li>
+      <li><strong>Projects</strong> and <strong>Apps, sites and VS Code projects</strong>: totals for the whole period.</li>
+    </ul>
+
+    <h2 id="settings">Settings</h2>
+    <ul>
+      <li><strong>Start Kairos when you log in</strong>: on by default. Kairos starts silently in the menu bar / tray, without opening the window.</li>
+      <li><strong>Data folder</strong>: where the database lives. It's a single SQLite file, <code>kairos.db</code>.</li>
+    </ul>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <h3>VS Code projects are not recognized (macOS)</h3>
+    <p>The Screen Recording permission is missing or Kairos wasn't restarted after granting it. See <a href="#install-macos">Permissions</a>.</p>
+    <h3>Websites are missing for a browser (macOS)</h3>
+    <p>The Automation permission was denied. Enable Kairos under <em>System Settings → Privacy &amp; Security → Automation</em> for that browser.</p>
+    <h3>The status says "Paused: away" while I'm in a call</h3>
+    <p>Calls in Zoom, Teams, Meet and videos on YouTube allow 90 minutes without input. Other apps pause after 5 minutes: move the mouse once in a while, or label the time afterwards.</p>
+    <h3>Something looks wrong in the window</h3>
+    <p>Tracking runs separately from the window, so nothing is lost. Close the window and reopen it from the owl menu, and <a href="https://github.com/GppCalcagno/Kairos/issues">report the problem</a> with a screenshot.</p>
+
+    <h2 id="uninstall">Uninstall</h2>
+    <ul>
+      <li><strong>macOS</strong>: quit Kairos from the owl menu, drag it from Applications to the Bin. Your data stays in <code>~/Library/Application Support/dev.peppos.kairos</code>: delete that folder to remove it too.</li>
+      <li><strong>Windows</strong>: <em>Settings → Apps → Kairos → Uninstall</em>. Data stays in <code>%APPDATA%\dev.peppos.kairos</code>. The portable version is just its folder: delete it.</li>
+    </ul>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/owl.png" alt="">Kairos</a>
+    <span>Time as you live it, not as the clock counts it.</span>
+    <div class="links">
+      <a href="./">Home</a>
+      <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>
+      <a href="https://github.com/GppCalcagno/Kairos/issues">Report a problem</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

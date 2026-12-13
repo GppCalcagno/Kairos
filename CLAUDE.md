@@ -301,6 +301,8 @@ GitHub Actions with `tauri-apps/tauri-action`, matrix `macos-latest` + `windows-
 tg_tracker/                  # repo folder (name chosen by the user)
 ├── CLAUDE.md
 ├── assets/                  # icon sources (SVG)
+├── docs/                    # website on GitHub Pages (index.html landing, guide.html install & usage, assets/)
+├── README.md                # GitHub README (install & usage live on the website)
 ├── src/                     # React UI: App.tsx (shell), views/ (Timeline, RawEvents), components/ (SummaryPanel), lib/ (api, format)
 ├── src-tauri/
 │   ├── Info.plist           # macOS permission texts
@@ -337,7 +339,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 **Principle:** develop on the **Mac**; CI on GitHub **always** builds and tests for Windows too; Windows-specific parts are tested on a real Windows machine.
 
 ### Setup
-- **Private GitHub repo** (created by the user): needed for CI and to move code between machines.
+- **Public GitHub repo** `GppCalcagno/Kairos` (public so GitHub Pages works on the free plan): CI, website, releases. Website: https://gppcalcagno.github.io/Kairos/ served from `/docs` on `main`.
 - **Mac**: Xcode Command Line Tools, Rust (`rustup`), Node LTS, npm.
 - **Windows** (physical PC or VM): Rust (MSVC toolchain), Visual Studio Build Tools with "Desktop development with C++", Node LTS, npm, Git. Machine options:
   - a physical Windows PC, best;
@@ -347,7 +349,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 
 ### CI (GitHub Actions) — free plan, minutes are scarce
 - The user has the **free GitHub plan**: Actions minutes are limited, macOS minutes cost ~10x and Windows ~2x. **Never push on your own: push only when the user says so.** Until then work locally: commit as often as useful, run `cargo test` locally.
-- Push to `main`: `cargo test` + `cargo clippy` on **macOS and Windows**. Docs/icon-only changes (`**.md`, `assets/**`) don't trigger CI; a newer push cancels an older running one. Manual run: `gh workflow run build`.
+- Push to `main`: `cargo test` + `cargo clippy` on **macOS and Windows**. Docs/icon/website-only changes (`**.md`, `assets/**`, `docs/**`) don't trigger CI (add `[skip ci]` to a commit message to skip it on purpose); a newer push cancels an older running one. Manual run: `gh workflow run build`.
 - **Manual run** (GitHub → Actions → build → "Run workflow", or `gh workflow run build`): job `windows-app` builds the **Windows app to download** from the run's *Artifacts* (`kairos-windows`: NSIS installer `Kairos_x.y.z_x64-setup.exe` + `kairos-portable-windows.zip`), kept 30 days. Tests don't run on manual runs.
 - `v*` tag: `tauri-action` builds the macOS and Windows apps into a draft release; the Windows portable zip is uploaded as an artifact. Tags only for real releases.
 - **No** local cross-compilation to Windows: experimental and fragile with Tauri. That's what CI is for.

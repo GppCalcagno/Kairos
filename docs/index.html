@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kairos: automatic time tracking for macOS & Windows</title>
+  <meta name="description" content="Kairos quietly tracks the apps, websites and projects you work on, groups them into sessions and lets you label them in two clicks. Free, private, for macOS and Windows.">
+  <meta property="og:title" content="Kairos: automatic time tracking">
+  <meta property="og:description" content="It watches. You label. You know where your time went.">
+  <meta property="og:image" content="https://gppcalcagno.github.io/Kairos/assets/owl.png">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/owl.png" alt="">Kairos</a>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#privacy">Privacy</a>
+      <a href="guide.html">Guide</a>
+      <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>
+    </div>
+    <a class="btn primary small" href="#download">Download</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow">🦉 Free for macOS & Windows</span>
+    <h1>Know where your time goes.<br><em>Without lifting a finger.</em></h1>
+    <p class="lead">Kairos quietly tracks the apps, websites and projects you work on, groups them into sessions, and lets you label your day in two clicks.</p>
+    <div class="cta">
+      <a class="btn primary" href="#download">Download Kairos</a>
+      <a class="btn" href="guide.html">Read the guide</a>
+    </div>
+    <p class="cta-note">No account. No timers. Your data stays on your computer.</p>
+
+    <!-- Product preview, rebuilt in HTML with fictional demo data. -->
+    <div class="mock" aria-label="Kairos timeline preview">
+      <div class="mock-bar">
+        <span class="dots"><i></i><i></i><i></i></span>
+        <img src="assets/owl.png" alt=""><b>Kairos</b>
+        <span class="mock-tabs"><span class="on">Timeline</span><span>Dashboard</span><span>Projects</span></span>
+        <span class="mock-status"><i></i><b>Tracking</b> VS Code · client-portal</span>
+      </div>
+      <div class="mock-body">
+        <div class="mock-tl">
+          <div class="hour" style="top:20px"><span>09:00</span></div>
+          <div class="hour" style="top:96px"><span>10:00</span></div>
+          <div class="hour" style="top:172px"><span>11:00</span></div>
+          <div class="hour" style="top:248px"><span>12:00</span></div>
+          <div class="hour" style="top:324px"><span>13:00</span></div>
+          <div class="rail" style="top:26px;height:133px;background:var(--blue)"></div>
+          <div class="rail" style="top:204px;height:95px;background:var(--aqua)"></div>
+          <div class="blk" style="--c:var(--blue);top:26px;height:133px"><b>Client portal · Login redesign</b><small>VS Code (client-portal) · github.com · 1h 45m</small></div>
+          <div class="blk unlabeled" style="top:166px;height:31px"><b>Chrome · news.ycombinator.com <small>· 25m</small></b></div>
+          <div class="blk sel" style="--c:var(--aqua);top:204px;height:95px"><b>Thesis · Chapter 3</b><small>Word · scholar.google.com · 1h 15m</small></div>
+          <div class="now" style="top:305px"></div>
+        </div>
+        <div class="mock-panel">
+          <div class="kicker">Session</div>
+          <h4>11:25 – 12:40</h4>
+          <div class="meta"><b>1h 15m</b> active · 9 app switches</div>
+          <div class="label"><i style="background:var(--aqua)"></i><b>Thesis</b>&nbsp;· Chapter 3</div>
+          <div class="row"><b>Word</b><span>48m</span></div>
+          <div class="bar"><span style="width:64%"></span></div>
+          <div class="row"><b>Chrome</b><span>22m</span></div>
+          <div class="bar"><span style="width:29%"></span></div>
+          <div class="row sub"><span>scholar.google.com</span><span>14m</span></div>
+          <div class="row sub"><span>zotero.org</span><span>6m</span></div>
+          <div class="row"><b>Zotero</b><span>5m</span></div>
+          <div class="bar"><span style="width:7%"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Features</span>
+      <h2>Tracking that runs itself</h2>
+      <p>Toggl-style timelines, without the timers. Kairos records everything and stays out of your way.</p>
+    </div>
+    <div class="features">
+      <div class="feature"><div class="ico">⏱️</div><h3>Automatic, all day</h3><p>Starts when you log in and records the app in front of you every two seconds. No start, no stop, no forgetting.</p></div>
+      <div class="feature"><div class="ico">🌐</div><h3>Websites and projects</h3><p>Sees the website in Chrome, Safari, Edge, Brave and Arc, and the project open in VS Code or Cursor.</p></div>
+      <div class="feature"><div class="ico">😴</div><h3>Knows when you're away</h3><p>Pauses when you stop typing, lock the screen or close the lid, and keeps calls and videos from being cut short.</p></div>
+      <div class="feature"><div class="ico">🧩</div><h3>Sessions that make sense</h3><p>Activity becomes readable blocks: <i>VS Code (website) · github.com</i>, with small things folded into "other".</p></div>
+      <div class="feature"><div class="ico">🏷️</div><h3>Label in two clicks</h3><p>Click a session, pick a project, add a note if you like. Unlabeled time is kept anyway: nothing is ever lost.</p></div>
+      <div class="feature"><div class="ico">📊</div><h3>See your week</h3><p>A dashboard for today, the last 7 or 30 days or any range: time per day, per project, and your top apps and sites.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="alt">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">How it works</span>
+      <h2>Three steps. The first one is the last effort.</h2>
+    </div>
+    <div class="steps">
+      <div class="step"><h3>Install and forget</h3><p>Download Kairos, open it once and grant the permissions. From then on it starts with your computer, quietly in the menu bar.</p></div>
+      <div class="step"><h3>Work as usual</h3><p>Kairos builds your day on a timeline while you work: sessions, apps, sites and projects, paused when you're away.</p></div>
+      <div class="step"><h3>Label and look back</h3><p>When you feel like it, give sessions a project. Once a week, open the dashboard and see where your time actually went.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap split">
+    <div>
+      <span class="eyebrow">The timeline</span>
+      <h2>"What did I do between two and four?" Answered.</h2>
+      <p>Click any session, or drag over any stretch of the day, and Kairos tells you what happened inside it: the apps, the websites and the projects, in order of time.</p>
+      <ul class="checks">
+        <li>Work hours view fitted to your screen, or the whole day</li>
+        <li>One label per moment, so totals never double count</li>
+        <li>Label a session that's still running: the label follows it</li>
+        <li>Add meetings and calls away from the computer by hand</li>
+      </ul>
+    </div>
+    <div class="privacy-card">
+      <div class="line"><b>VS Code</b><span>1h 05m</span></div>
+      <div class="line"><span>&nbsp;&nbsp;└ client-portal</span><span>52m</span></div>
+      <div class="line"><span>&nbsp;&nbsp;└ website</span><span>13m</span></div>
+      <div class="line"><b>Chrome</b><span>41m</span></div>
+      <div class="line"><span>&nbsp;&nbsp;└ github.com</span><span>18m</span></div>
+      <div class="line"><span>&nbsp;&nbsp;└ figma.com</span><span>15m</span></div>
+      <div class="line"><b>Slack</b><span>14m</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="privacy" class="alt">
+  <div class="wrap split">
+    <div>
+      <span class="eyebrow">Privacy</span>
+      <h2>Your activity is yours. Full stop.</h2>
+      <p>Kairos has no servers and no accounts. What it records stays in a single file on your computer, and you can look inside it at any time.</p>
+      <ul class="checks">
+        <li>Local SQLite database, never uploaded</li>
+        <li>No analytics, no telemetry, no ads</li>
+        <li>Source code public on GitHub: read every line</li>
+        <li>Optional sync through <b>your own</b> Google Drive (coming soon)</li>
+      </ul>
+    </div>
+    <div class="privacy-card">
+      <div class="line"><b>Where your data lives</b><span></span></div>
+      <div class="line"><span>macOS</span><span><code>~/Library/Application Support/dev.peppos.kairos</code></span></div>
+      <div class="line"><span>Windows</span><span><code>%APPDATA%\dev.peppos.kairos</code></span></div>
+      <div class="line"><span>Portable</span><span><code>data\</code> next to Kairos.exe</span></div>
+      <div class="line"><span>Sent to the internet</span><span><b>nothing</b></span></div>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Download</span>
+      <h2>Get Kairos</h2>
+      <p>About 8 MB. Built in Rust, light enough to run all day.</p>
+    </div>
+    <div class="downloads">
+      <div class="dl">
+        <div class="os">💻</div>
+        <h3>macOS</h3>
+        <p>macOS 11 or later · Apple silicon (M1 and newer)</p>
+        <a class="btn primary" href="https://github.com/GppCalcagno/Kairos/releases/latest">Download for macOS</a>
+        <div class="small-links"><a href="guide.html#install-macos">Installation guide</a></div>
+      </div>
+      <div class="dl">
+        <div class="os">🪟</div>
+        <h3>Windows</h3>
+        <p>Windows 10 or 11 · installer or portable</p>
+        <a class="btn primary" href="https://github.com/GppCalcagno/Kairos/releases/latest">Download for Windows</a>
+        <div class="small-links"><a href="guide.html#install-windows">Installation guide</a></div>
+      </div>
+    </div>
+    <p class="price"><strong>Free.</strong> No plans, no trials, no limits. Source code on <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>.</p>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">FAQ</span>
+      <h2>Questions</h2>
+    </div>
+    <div class="faq">
+      <details><summary>Do I have to start a timer?</summary><p>No. Kairos records your computer time automatically from the moment you log in. You only add labels (project and description) when you want to.</p></details>
+      <details><summary>Does Kairos record what I type or take screenshots?</summary><p>No. It records the name of the app in front of you, the window title, and the address of the browser tab. No keystrokes, no screenshots, no file contents.</p></details>
+      <details><summary>Why does macOS ask for Screen Recording?</summary><p>macOS hides window titles from apps without that permission. Kairos needs the titles to recognize the project open in VS Code; it never captures the screen. Automation is asked once per browser, to read the tab's address.</p></details>
+      <details><summary>What happens when I'm away from the computer?</summary><p>After 5 minutes without keyboard or mouse input, Kairos stops counting and goes back to your last input. During calls and videos it waits up to 90 minutes. Locking the screen or closing the lid pauses it immediately.</p></details>
+      <details><summary>Which browsers are supported?</summary><p>Chrome, Safari, Edge, Brave and Arc on macOS; Chrome, Edge and Brave on Windows (Firefox on Windows is being tested). On macOS Firefox doesn't expose its address, so you see the app but not the website.</p></details>
+      <details><summary>Why does my system warn me when I open it?</summary><p>Kairos is a free project and its builds are not signed with a paid Apple or Microsoft certificate. On macOS right click → Open the first time; on Windows choose "More info" → "Run anyway". The <a href="guide.html">guide</a> shows each step.</p></details>
+      <details><summary>Can I use it on two computers?</summary><p>Yes, each computer tracks on its own. Sync between them through your own Google Drive is on the roadmap.</p></details>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/owl.png" alt="">Kairos</a>
+    <span>Time as you live it, not as the clock counts it.</span>
+    <div class="links">
+      <a href="guide.html">Guide</a>
+      <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>
+      <a href="https://github.com/GppCalcagno/Kairos/issues">Report a problem</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
