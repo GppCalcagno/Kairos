@@ -284,7 +284,7 @@ button.link:disabled { opacity: 0.35; }
 .gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line-soft); }
 .gridline span { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); font-size: 11px; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .daychart-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 4px; }
-.daycol { position: relative; flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: default; }
+.daycol { position: relative; flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: pointer; }
 .daycol.hover { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: 6px; }
 .stack {
   width: min(70%, 28px); display: flex; flex-direction: column-reverse; gap: 2px;
@@ -303,5 +303,6 @@ button.link:disabled { opacity: 0.35; }
 .tooltip-row { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 1px 0; }
 .tooltip-row span:last-child { font-variant-numeric: tabular-nums; color: var(--muted); }
 .tooltip-row.muted { color: var(--muted); display: block; }
+.tooltip-hint { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-soft); color: var(--faint); font-size: 11px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); }
 .legend > span { display: inline-flex; align-items: center; gap: 6px; }

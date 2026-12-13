@@ -31,7 +31,8 @@ function daysAgo(n: number): Date {
   return d;
 }
 
-export function Dashboard() {
+/** `onOpenDay`: show that day in the Timeline (local midnight in ms). */
+export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => void }) {
   const [preset, setPreset] = useState<Preset>("7d");
   const [customFrom, setCustomFrom] = useState(toDateInput(daysAgo(6)));
   const [customTo, setCustomTo] = useState(toDateInput(new Date()));
@@ -116,7 +117,13 @@ export function Dashboard() {
           {data.days.length > 1 && (
             <section className="card">
               <h2>Time per day</h2>
-              <DayChart days={data.days} order={data.projects.map((p) => p.project_id)} nameOf={nameOf} colorOf={colorOf} />
+              <DayChart
+                days={data.days}
+                order={data.projects.map((p) => p.project_id)}
+                nameOf={nameOf}
+                colorOf={colorOf}
+                onOpenDay={onOpenDay}
+              />
             </section>
           )}
 
@@ -174,12 +181,14 @@ function DayChart({
   order,
   nameOf,
   colorOf,
+  onOpenDay,
 }: {
   days: DayStat[];
   /** Project ids, largest first: stacked bottom-up in this order on every day. */
   order: string[];
   nameOf: (id: string) => string;
   colorOf: (id: string) => string;
+  onOpenDay: (dayStartMs: number) => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const totalOf = (d: DayStat) => d.projects.reduce((s, p) => s + p.ms, 0) + d.unlabeled_ms;
@@ -216,6 +225,7 @@ function DayChart({
                 className={`daycol ${hover === i ? "hover" : ""}`}
                 onMouseEnter={() => setHover(i)}
                 onMouseLeave={() => setHover(null)}
+                onClick={() => onOpenDay(d.start_ms)}
               >
                 <div className="stack" style={{ height: `${(totalOf(d) / top) * 100}%` }}>
                   {segments.map((s) => (
@@ -243,6 +253,7 @@ function DayChart({
                       </div>
                     )}
                     {totalOf(d) === 0 && <div className="tooltip-row muted">No activity</div>}
+                    <div className="tooltip-hint">Click to open this day</div>
                   </div>
                 )}
               </div>

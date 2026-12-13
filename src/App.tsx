@@ -96,7 +96,14 @@ export default function App() {
 
       <main className={`content ${tab === "projects" || tab === "dashboard" ? "padded" : ""}`}>
         {tab === "timeline" && <Timeline day={day} />}
-        {tab === "dashboard" && <Dashboard />}
+        {tab === "dashboard" && (
+          <Dashboard
+            onOpenDay={(ms) => {
+              setDay(startOfDay(new Date(ms)));
+              setTab("timeline");
+            }}
+          />
+        )}
         {tab === "projects" && <Projects />}
         {tab === "raw" && <RawEvents day={day} />}
       </main>
