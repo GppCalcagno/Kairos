@@ -50,11 +50,12 @@ export type Summary = {
 
 export type Session = { start_ms: number; end_ms: number; summary: Summary };
 
-export type Project = { id: string; name: string; category: string | null; color: string };
+/** A project is just a name and a color. */
+export type Project = { id: string; name: string; color: string; archived: boolean; labels: number };
 
 export type LabelSource = "session" | "range" | "manual";
 
-/** A labeled time range. `open`: still following an ongoing session. */
+/** A labeled time range (one label per moment). `open`: still following an ongoing session. */
 export type Label = {
   id: string;
   project_id: string | null;
@@ -65,9 +66,8 @@ export type Label = {
   source: LabelSource;
 };
 
-export type LabelInput = {
-  id?: string;
-  project_id: string | null;
+export type NewLabel = {
+  project_id: string;
   description: string | null;
   start_ms: number;
   /** null = follow the ongoing session until it ends */
@@ -81,9 +81,16 @@ export const api = {
   sessions: (fromMs: number, toMs: number) => invoke<Session[]>("get_sessions", { fromMs, toMs }),
   summary: (fromMs: number, toMs: number) => invoke<Summary>("get_summary", { fromMs, toMs }),
   projects: () => invoke<Project[]>("list_projects"),
-  createProject: (name: string, category: string | null) => invoke<Project>("create_project", { name, category }),
+  projectColors: () => invoke<string[]>("project_colors"),
+  createProject: (name: string) => invoke<Project>("create_project", { name }),
+  updateProject: (id: string, name: string, color: string) => invoke<void>("update_project", { id, name, color }),
+  setProjectArchived: (id: string, archived: boolean) => invoke<void>("set_project_archived", { id, archived }),
+  deleteProject: (id: string) => invoke<void>("delete_project", { id }),
   labels: (fromMs: number, toMs: number) => invoke<Label[]>("get_labels", { fromMs, toMs }),
-  saveLabel: (label: LabelInput) => invoke<string>("save_label", { label }),
+  createLabel: (label: NewLabel) => invoke<string>("create_label", { label }),
+  updateLabel: (id: string, projectId: string, description: string | null) =>
+    invoke<void>("update_label", { id, projectId, description }),
+  endLabelNow: (id: string) => invoke<void>("end_label_now", { id }),
   deleteLabel: (id: string) => invoke<void>("delete_label", { id }),
   requestScreenRecording: () => invoke<boolean>("request_screen_recording"),
 };

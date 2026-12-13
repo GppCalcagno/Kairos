@@ -87,7 +87,7 @@ export function Timeline({ day }: { day: Date }) {
   }, [selection, sessions]);
 
   // Scroll to the first activity (or 8:00) once per day. While the window is hidden
-  // there is no layout and scrolling does nothing, so retry on refresh and on focus.
+  // there is no layout and scrolling does nothing, so retry when it gets a real size.
   const scrolledDay = useRef<number | null>(null);
   useLayoutEffect(() => {
     const tryScroll = () => {
@@ -100,12 +100,10 @@ export function Timeline({ day }: { day: Date }) {
       scrolledDay.current = dayStart;
     };
     tryScroll();
-    document.addEventListener("visibilitychange", tryScroll);
-    window.addEventListener("focus", tryScroll);
-    return () => {
-      document.removeEventListener("visibilitychange", tryScroll);
-      window.removeEventListener("focus", tryScroll);
-    };
+    // Fires when the hidden window is shown (its size goes from 0 to real).
+    const observer = new ResizeObserver(tryScroll);
+    if (scrollRef.current) observer.observe(scrollRef.current);
+    return () => observer.disconnect();
   }, [dayStart, sessions, loadedDay]);
 
   const yToMs = (clientY: number) => {

@@ -29,7 +29,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 ## Usage flow
 
 1. The app tracks in the background; nothing to do.
-2. Whenever they want, the user opens the Timeline, clicks a session (or drags over a range), reads its summary (§4) and adds a **label: project + description**. Labeling a session that is still going on creates an *open* label that follows the session until it ends.
+2. Whenever they want, the user opens the Timeline, clicks a session (or drags over a range), reads its summary (§4) and adds a **label: project (+ optional description)**. Labeling a session that is still going on creates an *open* label that follows the session until it ends; a newer label starting later takes over from it ("End now" stops it by hand).
 3. Away from the computer (meeting, call): **"+ Add activity"** with from/to, project, description.
 4. Unlabeled sessions stay saved and show up as **"unlabeled"**, with the full app / site / VS Code project breakdown.
 
@@ -39,8 +39,8 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 
 1. **Automatic tracking**: active app, window title, browser URL, VS Code project. Pauses when idle, when the screen is locked, or when the computer sleeps.
 2. **Sessions with a readable summary**: each timeline block shows **what you did** in that slot: apps, sites and VS Code projects, grouped so it doesn't get fragmented (see §4).
-3. **Labels** (project + description) on a whole session or on any dragged range; several labels can split one session. Stored in `time_entries` (`source`: `session` | `range` | `manual`). **Manual activities** via "+ Add activity" (no timer).
-4. **Projects and categories**: e.g. project `robopack`, category `Work`, with a color.
+3. **Labels**: exactly **one project** (required) + optional description, on a whole session or on any dragged range. **One label per moment**: labels never overlap (enforced in `labels.rs`); a session can be split into consecutive labels, and a new label on a partly labeled session only covers the free part. Stored in `time_entries` (`source`: `session` | `range` | `manual`). **Manual activities** via "+ Add activity" (no timer).
+4. **Projects**: just a **name and a color** (no category, no description). Editable in the **Projects** tab: rename, recolor, archive (hidden from the picker, labels kept), delete (only if no label uses it). Can also be created inline while labeling.
 5. **Dashboard** for a period chosen by the user (see §6).
 6. **Import/export** of the app's data (see §7).
 7. **Sync** via Google Drive across computers (see §5).
@@ -194,7 +194,7 @@ Shows **what happened** in the chosen period, with no analysis or advice.
 
 **Content:**
 - **Total active time** and **time covered by labels** (e.g. "32h active, 27h labeled");
-- **Time per project and category**, from labels;
+- **Time per project**, from labels;
 - **Time per day**: bars stacked by project, plus unlabeled time;
 - **Apps, sites and VS Code projects**: the hierarchical summary of §4 over the whole period;
 - device filter (all, Mac, Windows).
@@ -234,7 +234,7 @@ CREATE TABLE activity_events (
 );
 
 CREATE TABLE projects (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT, color TEXT,
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT /* unused */, color TEXT,
   archived INTEGER DEFAULT 0, updated_at INTEGER NOT NULL, deleted INTEGER DEFAULT 0
 );
 
@@ -308,7 +308,8 @@ tg_tracker/                  # repo folder (name chosen by the user)
 │       ├── lib.rs           # setup, tray, commands exposed to the UI
 │       ├── tracker/         # mod.rs (loop + tested state machine), mac.rs, windows.rs
 │       ├── context.rs       # app name normalization, domain, VS Code workspace
-│       ├── db.rs            # schema, migrations, queries
+│       ├── db.rs            # schema, migrations, raw queries (events, projects, labels)
+│       ├── labels.rs        # label rules: one per moment, project required, open labels (tested)
 │       ├── summary.rs       # sessions + hierarchical summary (§4), tested
 │       ├── sync/            # drive.rs (API + OAuth), merge.rs                       [step 6]
 │       └── io/              # export.rs, import.rs                                   [step 5]
@@ -321,7 +322,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 
 1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
 2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline to summarize any range; the panel shows the whole day when nothing is selected)
-3. **Labels and projects**: label sessions/ranges, open labels following an ongoing session, projects created inline (auto color), manual activities. ← **done**
+3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (rename, color, archive, delete), manual activities. ← **done**
 4. **Dashboard** with period selector.
 5. **Import/export**.
 6. **Google Drive sync**.

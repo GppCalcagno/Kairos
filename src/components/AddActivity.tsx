@@ -30,11 +30,11 @@ export function AddActivity({ day, projects, onDone, onCancel }: Props) {
         projects={projects}
         submitLabel="Add activity"
         onCancel={onCancel}
-        onSave={async (project_id, description) => {
+        onSave={async (projectId, description) => {
           const from = timeOnDay(day, start);
           const to = timeOnDay(day, end);
           if (to <= from) throw new Error("The end must be after the start.");
-          await api.saveLabel({ project_id, description, start_ms: from, end_ms: to, source: "manual" });
+          await api.createLabel({ project_id: projectId, description, start_ms: from, end_ms: to, source: "manual" });
           onDone();
         }}
       >

@@ -4,6 +4,7 @@ import { api, type StatusReply, type TrackerState } from "./lib/api";
 import { fmtClock, fmtDay, fmtDuration, isToday, nextDay, prevDay, startOfDay } from "./lib/format";
 import { Timeline } from "./views/Timeline";
 import { RawEvents } from "./views/RawEvents";
+import { Projects } from "./views/Projects";
 import "./styles.css";
 
 const STATE_LABEL: Record<TrackerState, string> = {
@@ -14,7 +15,7 @@ const STATE_LABEL: Record<TrackerState, string> = {
   no_window: "No active window",
 };
 
-type Tab = "timeline" | "raw";
+type Tab = "timeline" | "projects" | "raw";
 
 export default function App() {
   const [status, setStatus] = useState<StatusReply | null>(null);
@@ -48,6 +49,9 @@ export default function App() {
           <button className={tab === "timeline" ? "on" : ""} onClick={() => setTab("timeline")}>
             Timeline
           </button>
+          <button className={tab === "projects" ? "on" : ""} onClick={() => setTab("projects")}>
+            Projects
+          </button>
           <button className={tab === "raw" ? "on" : ""} onClick={() => setTab("raw")}>
             Raw events
           </button>
@@ -73,6 +77,7 @@ export default function App() {
         </div>
       )}
 
+      {tab !== "projects" && (
       <div className="toolbar">
         <button onClick={() => setDay(prevDay(day))} aria-label="Previous day">
           ‹
@@ -83,8 +88,11 @@ export default function App() {
         <h1>{isToday(day) ? `Today, ${fmtDay(day)}` : fmtDay(day)}</h1>
         {!isToday(day) && <button onClick={() => setDay(startOfDay(new Date()))}>Today</button>}
       </div>
+      )}
 
-      <main className="content">{tab === "timeline" ? <Timeline day={day} /> : <RawEvents day={day} />}</main>
+      <main className={`content ${tab === "projects" ? "padded" : ""}`}>
+        {tab === "timeline" ? <Timeline day={day} /> : tab === "projects" ? <Projects /> : <RawEvents day={day} />}
+      </main>
     </div>
   );
 }

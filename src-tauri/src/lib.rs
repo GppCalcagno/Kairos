@@ -1,5 +1,6 @@
 mod context;
 mod db;
+mod labels;
 mod summary;
 mod tracker;
 
@@ -57,6 +58,8 @@ fn get_summary(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<summa
     Ok(summary::summarize(&events, from_ms, to_ms))
 }
 
+// ---------- Projects ----------
+
 #[tauri::command]
 fn list_projects(state: State<AppState>) -> Result<Vec<db::Project>, String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -64,65 +67,59 @@ fn list_projects(state: State<AppState>) -> Result<Vec<db::Project>, String> {
 }
 
 #[tauri::command]
-fn create_project(state: State<AppState>, name: String, category: Option<String>) -> Result<db::Project, String> {
-    if name.trim().is_empty() {
-        return Err("The project needs a name.".into());
-    }
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    db::create_project(&conn, &name, category.as_deref()).map_err(|e| e.to_string())
-}
-
-/// A label as the UI sees it: open labels get their current end and `open: true`.
-#[derive(Serialize)]
-struct LabelView {
-    id: String,
-    project_id: Option<String>,
-    description: Option<String>,
-    start_ms: i64,
-    end_ms: i64,
-    open: bool,
-    source: String,
+fn project_colors() -> Vec<&'static str> {
+    db::PROJECT_COLORS.to_vec()
 }
 
 #[tauri::command]
-fn get_labels(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<LabelView>, String> {
+fn create_project(state: State<AppState>, name: String) -> Result<db::Project, String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let now = db::now_ms();
-    // Open labels follow their session: store the end once the session is over.
-    let mut open_ends = std::collections::HashMap::new();
-    for l in db::open_labels(&conn).map_err(|e| e.to_string())? {
-        let events = db::events_between(&conn, l.start_ms, now + 1).map_err(|e| e.to_string())?;
-        let sessions = summary::sessions(&events, l.start_ms, now + 1);
-        let (end, closed) = summary::open_label_end(l.start_ms, &sessions, now);
-        if closed {
-            db::set_label_end(&conn, &l.id, end).map_err(|e| e.to_string())?;
-        } else {
-            open_ends.insert(l.id, end);
-        }
-    }
-    let labels = db::labels_between(&conn, from_ms, to_ms).map_err(|e| e.to_string())?;
-    Ok(labels
-        .into_iter()
-        .map(|l| {
-            let open_end = open_ends.get(&l.id).copied();
-            LabelView {
-                end_ms: l.end_ms.or(open_end).unwrap_or(l.start_ms),
-                open: open_end.is_some(),
-                id: l.id,
-                project_id: l.project_id,
-                description: l.description,
-                start_ms: l.start_ms,
-                source: l.source,
-            }
-        })
-        .collect())
+    db::create_project(&conn, &name)
 }
 
 #[tauri::command]
-fn save_label(state: State<AppState>, label: db::LabelInput) -> Result<String, String> {
+fn update_project(state: State<AppState>, id: String, name: String, color: String) -> Result<(), String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::update_project(&conn, &id, &name, &color)
+}
+
+#[tauri::command]
+fn set_project_archived(state: State<AppState>, id: String, archived: bool) -> Result<(), String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::set_project_archived(&conn, &id, archived).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_project(state: State<AppState>, id: String) -> Result<(), String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::delete_project(&conn, &id)
+}
+
+// ---------- Labels ----------
+
+#[tauri::command]
+fn get_labels(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<labels::LabelView>, String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    labels::list(&conn, from_ms, to_ms, db::now_ms())
+}
+
+#[tauri::command]
+fn create_label(state: State<AppState>, label: labels::NewLabel) -> Result<String, String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let device = db::device_id(&conn).map_err(|e| e.to_string())?;
-    db::save_label(&conn, &label, &device)
+    labels::create(&conn, &label, &device, db::now_ms())
+}
+
+#[tauri::command]
+fn update_label(state: State<AppState>, id: String, project_id: String, description: Option<String>) -> Result<(), String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    labels::update_text(&conn, &id, &project_id, description.as_deref())
+}
+
+#[tauri::command]
+fn end_label_now(state: State<AppState>, id: String) -> Result<(), String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    labels::end_now(&conn, &id, db::now_ms())
 }
 
 #[tauri::command]
@@ -225,9 +222,15 @@ pub fn run() {
             get_sessions,
             get_summary,
             list_projects,
+            project_colors,
             create_project,
+            update_project,
+            set_project_archived,
+            delete_project,
             get_labels,
-            save_label,
+            create_label,
+            update_label,
+            end_label_now,
             delete_label,
             request_screen_recording
         ])
