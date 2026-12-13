@@ -72,7 +72,7 @@ export function Settings({ dataDir }: { dataDir: string | undefined }) {
               </div>
             </div>
             <button className="primary" disabled={sync.signing_in} onClick={() => api.syncConnect()}>
-              {sync.signing_in ? "Waiting…" : "Connect Google Drive"}
+              {sync.signing_in ? "Waiting…" : "Connect"}
             </button>
           </div>
         )}
