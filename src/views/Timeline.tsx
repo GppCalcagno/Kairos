@@ -8,8 +8,15 @@ import { LabelEditor, type LabelTarget } from "../components/LabelEditor";
 import { AddActivity } from "../components/AddActivity";
 import { HOUR_MS, MINUTE_MS, fmtClock, fmtDuration, isToday, nextDay } from "../lib/format";
 
-const HOUR_PX = 56;
-const SNAP_MS = 5 * MINUTE_MS;
+/** Hour height in the full 24-hour view. */
+const FULL_HOUR_PX = 48;
+/** Work-hours view: 08:00–19:00, stretched to fit the window (but never tighter than this). */
+const WORK_FROM_H = 8;
+const WORK_TO_H = 19;
+const MIN_WORK_HOUR_PX = 30;
+/** Dragging on the timeline moves in 15-minute steps. */
+const SNAP_MS = 15 * MINUTE_MS;
+const COMPACT_KEY = "kairos.workHoursOnly";
 const REFRESH_MS = 10_000;
 /** Same as SESSION_GAP_MS in summary.rs: a session that ended less than this ago may continue. */
 const SESSION_GAP_MS = 5 * MINUTE_MS;
@@ -49,6 +56,34 @@ export function Timeline({ day }: { day: Date }) {
   const [now, setNow] = useState(Date.now());
   const [loadedDay, setLoadedDay] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+
+  // Work-hours view (default) or the full day. Remembered across restarts.
+  const [workHours, setWorkHours] = useState(() => localStorage.getItem(COMPACT_KEY) !== "0");
+  const toggleWorkHours = () => {
+    localStorage.setItem(COMPACT_KEY, workHours ? "0" : "1");
+    setWorkHours(!workHours);
+  };
+  const viewStart = workHours ? dayStart + WORK_FROM_H * HOUR_MS : dayStart;
+  const viewEnd = workHours ? dayStart + WORK_TO_H * HOUR_MS : dayEnd;
+  const firstHour = workHours ? WORK_FROM_H : 0;
+  const hourCount = workHours ? WORK_TO_H - WORK_FROM_H : 24;
+
+  // In the work-hours view the hours stretch to fill the visible height.
+  const [fitHourPx, setFitHourPx] = useState(MIN_WORK_HOUR_PX);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const available = el.clientHeight - (headRef.current?.offsetHeight ?? 0) - 12;
+      if (available > 0) setFitHourPx(Math.max(MIN_WORK_HOUR_PX, available / (WORK_TO_H - WORK_FROM_H)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const hourPx = workHours ? fitHourPx : FULL_HOUR_PX;
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -88,15 +123,21 @@ export function Timeline({ day }: { day: Date }) {
 
   // Scroll to the first activity (or 8:00) once per day. While the window is hidden
   // there is no layout and scrolling does nothing, so retry when it gets a real size.
+  // (Full-day view only: the work-hours view fits the window.)
   const scrolledDay = useRef<number | null>(null);
+  useEffect(() => {
+    scrolledDay.current = null;
+    if (workHours && scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [workHours]);
   useLayoutEffect(() => {
     const tryScroll = () => {
       const el = scrollRef.current;
       // Wait for this day's data, otherwise we'd scroll to 8:00 before the sessions arrive.
-      if (!el || loadedDay !== dayStart || scrolledDay.current === dayStart || el.scrollHeight <= el.clientHeight) return;
+      if (!el || workHours || loadedDay !== dayStart || scrolledDay.current === dayStart || el.scrollHeight <= el.clientHeight)
+        return;
       const first = sessions[0]?.start_ms;
       const anchor = first !== undefined ? first : dayStart + 8 * HOUR_MS;
-      el.scrollTop = Math.max(0, ((anchor - dayStart) / HOUR_MS - 1) * HOUR_PX);
+      el.scrollTop = Math.max(0, ((anchor - dayStart) / HOUR_MS - 1) * FULL_HOUR_PX);
       scrolledDay.current = dayStart;
     };
     tryScroll();
@@ -104,15 +145,28 @@ export function Timeline({ day }: { day: Date }) {
     const observer = new ResizeObserver(tryScroll);
     if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
-  }, [dayStart, sessions, loadedDay]);
+  }, [dayStart, sessions, loadedDay, workHours]);
 
   const yToMs = (clientY: number) => {
     const rect = canvasRef.current!.getBoundingClientRect();
-    const ms = dayStart + ((clientY - rect.top) / HOUR_PX) * HOUR_MS;
+    const ms = viewStart + ((clientY - rect.top) / hourPx) * HOUR_MS;
     const snapped = dayStart + Math.round((ms - dayStart) / SNAP_MS) * SNAP_MS;
-    return Math.min(dayEnd, Math.max(dayStart, snapped));
+    return Math.min(viewEnd, Math.max(viewStart, snapped));
   };
-  const msToY = (ms: number) => ((ms - dayStart) / HOUR_MS) * HOUR_PX;
+  const msToY = (ms: number) => ((ms - viewStart) / HOUR_MS) * hourPx;
+  /** Position of [from, to) clipped to the visible hours; null when entirely outside. */
+  const place = (from: number, to: number, minHeight: number) => {
+    const a = Math.max(from, viewStart);
+    const b = Math.min(to, viewEnd);
+    if (b <= a && !(from >= viewStart && from < viewEnd)) return null;
+    const top = msToY(a);
+    return { top, height: Math.max(minHeight, msToY(b) - top) };
+  };
+
+  // Activity outside the visible hours (work-hours view), so it is not missed.
+  const outsideMs = workHours
+    ? sessions.reduce((sum, s) => sum + (s.end_ms - s.start_ms) - overlap(s.start_ms, s.end_ms, viewStart, viewEnd), 0)
+    : 0;
 
   // Drag to select a range.
   const onMouseDown = (e: React.MouseEvent) => {
@@ -195,34 +249,56 @@ export function Timeline({ day }: { day: Date }) {
   return (
     <div className="timeline-layout">
       <div className="timeline-scroll" ref={scrollRef}>
-        <div className="timeline-head">
+        <div className="timeline-head" ref={headRef}>
           <span>Activity</span>
-          <button className="small" onClick={() => setSelection({ kind: "add" })}>
-            + Add activity
-          </button>
+          {workHours && outsideMs >= MINUTE_MS && (
+            <span className="outside" title="Switch off 8–19 to see the whole day">
+              +{fmtDuration(outsideMs)} outside 08–19
+            </span>
+          )}
+          <div className="head-actions">
+            <button
+              className={`small toggle ${workHours ? "on" : ""}`}
+              onClick={toggleWorkHours}
+              title={workHours ? "Showing 08:00–19:00. Click to show the whole day" : "Show only 08:00–19:00"}
+            >
+              8–19
+            </button>
+            <button className="small" onClick={() => setSelection({ kind: "add" })}>
+              + Add activity
+            </button>
+          </div>
         </div>
-        <div className="timeline" style={{ height: 24 * HOUR_PX }}>
+        <div className="timeline" style={{ height: hourCount * hourPx, marginTop: workHours ? 10 : 0 }}>
           <div className="gutter">
-            {Array.from({ length: 24 }, (_, h) => (
-              <div key={h} className="hour-label" style={{ top: h * HOUR_PX }}>
-                {h > 0 ? `${String(h).padStart(2, "0")}:00` : ""}
-              </div>
-            ))}
+            {Array.from({ length: hourCount + (workHours ? 1 : 0) }, (_, i) => {
+              const h = firstHour + i;
+              return (
+                <div key={h} className="hour-label" style={{ top: i * hourPx }}>
+                  {h > 0 && h < 24 ? `${String(h).padStart(2, "0")}:00` : ""}
+                </div>
+              );
+            })}
           </div>
           <div className="canvas" ref={canvasRef} onMouseDown={onMouseDown}>
-            {Array.from({ length: 24 }, (_, h) => (
-              <div key={h} className="hour-line" style={{ top: h * HOUR_PX }} />
+            {Array.from({ length: hourCount + (workHours ? 1 : 0) }, (_, i) => (
+              <div key={i} className="hour-line" style={{ top: i * hourPx }} />
             ))}
 
             {/* Label rail: exactly which ranges are labeled. */}
-            {labels.map((l) => (
-              <div
-                key={`rail-${l.id}`}
-                className="rail"
-                style={{ top: msToY(l.start_ms), height: Math.max(3, msToY(l.end_ms) - msToY(l.start_ms)), background: colorOf(l) }}
-                title={`${labelText(l)} · ${fmtClock(l.start_ms)} – ${l.open ? "ongoing" : fmtClock(l.end_ms)}`}
-              />
-            ))}
+            {labels.map((l) => {
+              const pos = place(l.start_ms, l.end_ms, 3);
+              return (
+                pos && (
+                  <div
+                    key={`rail-${l.id}`}
+                    className="rail"
+                    style={{ ...pos, background: colorOf(l) }}
+                    title={`${labelText(l)} · ${fmtClock(l.start_ms)} – ${l.open ? "ongoing" : fmtClock(l.end_ms)}`}
+                  />
+                )
+              );
+            })}
 
             {highlight && (
               <div className="range" style={{ top: msToY(highlight.from), height: msToY(highlight.to) - msToY(highlight.from) }}>
@@ -233,8 +309,9 @@ export function Timeline({ day }: { day: Date }) {
             )}
 
             {standalone.map((l) => {
-              const top = msToY(l.start_ms);
-              const height = Math.max(18, msToY(l.end_ms) - top);
+              const pos = place(l.start_ms, l.end_ms, 18);
+              if (!pos) return null;
+              const { top, height } = pos;
               return (
                 <div
                   key={`manual-${l.id}`}
@@ -253,8 +330,9 @@ export function Timeline({ day }: { day: Date }) {
             })}
 
             {sessions.map((s) => {
-              const top = msToY(s.start_ms);
-              const height = Math.max(4, msToY(s.end_ms) - top);
+              const pos = place(s.start_ms, s.end_ms, 4);
+              if (!pos) return null;
+              const { top, height } = pos;
               const selected = selection?.kind === "session" && selection.from === s.start_ms;
               const label = dominantLabel(s, labels);
               const title = label ? labelText(label) : s.summary.headline || "Activity";
@@ -286,7 +364,7 @@ export function Timeline({ day }: { day: Date }) {
               );
             })}
 
-            {today && now >= dayStart && now < dayEnd && <div className="now-line" style={{ top: msToY(now) }} />}
+            {today && now >= viewStart && now < viewEnd && <div className="now-line" style={{ top: msToY(now) }} />}
           </div>
         </div>
       </div>

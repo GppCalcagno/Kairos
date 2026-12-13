@@ -321,7 +321,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 ## 11. Roadmap
 
 1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
-2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline to summarize any range; the panel shows the whole day when nothing is selected)
+2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline in 15-minute steps to summarize any range; the panel shows the whole day when nothing is selected; an "8–19" toggle, on by default and remembered, fits work hours to the window, with a note when there is activity outside them)
 3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (the only place to create/edit projects), manual activities. Raw events tab kept to inspect what is saved. ← **done**
 4. **Dashboard** with period selector.
 5. **Import/export**.
