@@ -1,116 +1,121 @@
-# tg_tracker
+# Kairos
 
-Un time tracker personale ispirato a Toggl Track (desktop). Registra in automatico quale app, sito e progetto VS Code usi, raggruppa l'attività in **sessioni** e ti mostra cosa hai fatto in ogni fascia oraria. Le **time entry** (`Progetto · descrizione`) le crei **tu**, partendo dalle sessioni o a mano. Gira su **macOS e Windows** (anche in versione portable) e sincronizza i dati su **Google Drive**.
+A personal automatic time tracker inspired by Toggl Track (desktop). It records which app, website and VS Code project you are using, groups activity into **sessions** and shows what you did in each time slot. **Time entries** (`Project · description`) are created **by the user**, from sessions or manually. Runs on **macOS and Windows** (portable build too) and syncs data to **Google Drive**.
 
-**Obiettivo principale: un tracking accurato e completo.** L'app raccoglie i dati e mostra cosa è successo. **L'analisi vera si fa fuori dall'app**, con i dati esportati o letti da Drive (in futuro con la skill `/life-recap`).
+*Kairos* (Greek): the right moment, time as lived rather than measured.
 
-> Stato: **step 1 (tracker) implementato su Mac**, in verifica. Windows scritto ma non ancora provato su una macchina reale.
+**Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
 
----
-
-## 0. Come lavorare su questo progetto (per Claude)
-
-- **L'utente non legge il codice.** La complessità interna va bene se migliora affidabilità, accuratezza o prestazioni.
-- **Evitare però l'over-engineering**: niente astrazioni, layer o dipendenze che non risolvono un problema reale.
-- **Spiegare all'utente in chat** ogni scelta tecnica e ogni trade-off, in modo semplice.
-- **Test automatici** sulle parti critiche: merge della sync, calcolo di sessioni e riepiloghi, estrazione di domini e workspace, import/export.
-- **Nessuna categorizzazione automatica**: l'app mostra cosa hai fatto, ma il progetto lo assegni sempre tu.
-- **L'attività registrata non si perde mai**:
-  - `activity_events` viene salvata, sincronizzata ed esportata **sempre**, anche se l'utente non crea mai un'entry;
-  - nessuna pulizia o scadenza automatica;
-  - creare, modificare o cancellare un'entry **non tocca mai** l'attività sottostante.
-  - Le entry sono uno strato **facoltativo** sopra i dati grezzi.
-
-## Flusso d'uso
-
-1. L'app traccia in background, senza fare nulla.
-2. Quando vuoi, apri il Calendario, clicchi una sessione, guardi il riepilogo (§4) e assegni **progetto + descrizione**: nasce un'entry.
-3. Le sessioni che non assegni restano comunque salvate e compaiono nella dashboard come **"non assegnato"**, con il dettaglio completo di app, siti e progetti VS Code.
+> Status: **step 1 (tracker) implemented on macOS**, being validated. Windows code is written but not yet tested on a real machine.
 
 ---
 
-## 1. Cosa deve fare (scope)
+## 0. How to work on this project (for Claude)
 
-1. **Tracciamento automatico**: app attiva, titolo della finestra, URL dei browser, progetto VS Code. Si ferma quando sei inattivo, hai bloccato lo schermo o il PC è in sospensione.
-2. **Sessioni con riepilogo leggibile**: ogni blocco della timeline mostra **cosa hai fatto** in quella fascia oraria, cioè quali app, quali siti e quali progetti VS Code, raggruppati in modo da non risultare frammentati (vedi §4).
-3. **Time entry manuali**: le crei tu, in tre modi:
-   - "Crea entry" su una sessione (precompila solo inizio e fine);
-   - timer start/stop;
-   - aggiunta manuale.
-4. **Progetti e categorie**: es. progetto `robopack`, categoria `Work`, con un colore.
-5. **Dashboard** del periodo che scegli tu (vedi §6).
-6. **Import/export** dei dati dell'app (vedi §7).
-7. **Sync** su Google Drive tra più PC (vedi §5).
+- **Language: everything in the repo is in English**: code, comments, UI text, docs (this file included), commit messages. **Talk to the user in Italian** in chat.
+- **The user does not read the code.** Internal complexity is fine when it improves reliability, accuracy or performance.
+- **But avoid over-engineering**: no abstractions, layers or dependencies that don't solve a real problem.
+- **Explain every technical choice and trade-off to the user** in chat, in plain words.
+- **Automated tests** on critical parts: sync merge, sessions and summaries, domain/workspace extraction, import/export, tracker state machine.
+- **No automatic categorization**: the app shows what you did; the project is always assigned by the user.
+- **Recorded activity is never lost**:
+  - `activity_events` is **always** saved, synced and exported, even if the user never creates an entry;
+  - no automatic cleanup or expiry;
+  - creating, editing or deleting an entry **never touches** the underlying activity.
+  - Entries are an **optional** layer on top of raw data.
+- The user installs tools with **Homebrew**. Rust is installed via `rustup`.
 
-Fuori scope: categorizzazione automatica, analisi e insight dentro l'app, import da Toggl, fatturazione, team, app mobile.
+## Usage flow
+
+1. The app tracks in the background; nothing to do.
+2. Whenever they want, the user opens the Calendar, clicks a session, reads its summary (§4) and assigns **project + description**: an entry is created.
+3. Unassigned sessions stay saved and show up in the dashboard as **"unassigned"**, with the full app / site / VS Code project breakdown.
 
 ---
 
-## 2. Stack tecnologico
+## 1. Scope
 
-| Ambito | Scelta | Perché |
+1. **Automatic tracking**: active app, window title, browser URL, VS Code project. Pauses when idle, when the screen is locked, or when the computer sleeps.
+2. **Sessions with a readable summary**: each timeline block shows **what you did** in that slot: apps, sites and VS Code projects, grouped so it doesn't get fragmented (see §4).
+3. **Manual time entries**, created in three ways:
+   - "Create entry" on a session (pre-fills only start and end);
+   - start/stop timer;
+   - manual add.
+4. **Projects and categories**: e.g. project `robopack`, category `Work`, with a color.
+5. **Dashboard** for a period chosen by the user (see §6).
+6. **Import/export** of the app's data (see §7).
+7. **Sync** via Google Drive across computers (see §5).
+
+Out of scope: automatic categorization, analysis/insights inside the app, Toggl import, billing, teams, mobile app.
+
+---
+
+## 2. Tech stack
+
+| Area | Choice | Why |
 |---|---|---|
-| App desktop | **Tauri 2** | Un codice solo per Mac e Windows. Pesa circa 10 MB, contro i circa 150 MB di Electron, e usa poca RAM, cosa importante perché resta acceso tutto il giorno. Su Windows produce un `.exe` portable. |
-| **Core (Rust)** | tracker, database, sync, import/export, calcolo riepiloghi | Tutto il lavoro in background sta nel processo nativo, che resta vivo finché l'app è nella tray, mentre la WebView può essere sospesa. Un solo processo scrive nel DB, quindi non ci sono problemi di concorrenza. |
-| UI | **React + TypeScript + Vite** | Fa solo da "vista": chiama i comandi Rust (`invoke`) e mostra i risultati. |
-| Database locale | **SQLite** via `rusqlite` (WAL) | Un file unico, senza server, robusto alle chiusure improvvise, e i riepiloghi sono query SQL. |
-| Finestra attiva | `active-win-pos-rs` (o `x-win`) | App, titolo e percorso del processo su Mac e Windows. |
-| URL browser (Mac) | AppleScript tramite `osascript` | Safari, Chrome, Arc, Brave ed Edge espongono l'URL della tab attiva. |
-| URL browser (Windows) | crate `uiautomation` | Legge la barra degli indirizzi di Chrome, Edge e Brave, senza estensioni da installare. |
-| Dominio dall'URL | crate `psl` (Public Suffix List) | Riduce `old.reddit.com` e `www.reddit.com` a `reddit.com`, e `support.industry.siemens.com` a `siemens.com`. |
-| Inattività | `user-idle` | Secondi dall'ultimo input. |
-| Blocco schermo e sospensione | controllo ad ogni lettura (vedi §9) | Senza, il tempo con lo schermo bloccato verrebbe contato. |
-| Tray e autostart | tray di Tauri, `tauri-plugin-autostart` | |
-| Token Google | `keyring` | Portachiavi macOS / Windows Credential Manager. |
-| Grafici | `recharts` | |
-| Test | `cargo test` (core), `vitest` (UI) | |
+| Desktop app | **Tauri 2** | One codebase for Mac and Windows. About 10 MB (vs about 150 MB for Electron) and low RAM, which matters for something running all day. Builds a portable `.exe` on Windows. |
+| **Core (Rust)** | tracker, database, sync, import/export, summaries | All background work lives in the native process, which stays alive while the app sits in the tray, whereas the WebView may be suspended. A single process writes to the DB, so no concurrency issues. |
+| UI | **React + TypeScript + Vite** | A pure "view": calls Rust commands (`invoke`) and renders results. |
+| Local database | **SQLite** via `rusqlite` (WAL) | One file, no server, robust to sudden shutdowns, summaries are SQL queries. |
+| Active window | `active-win-pos-rs` | App, title and process path on Mac and Windows. |
+| Browser URL (Mac) | AppleScript via `osascript` | Safari, Chrome, Arc, Brave and Edge expose the active tab URL. |
+| Browser URL (Windows) | `uiautomation` crate | Reads the address bar (first "Edit" control) of Chrome, Edge, Brave, Firefox. No extension needed. |
+| Domain from URL | `psl` crate (Public Suffix List) | `old.reddit.com` / `www.reddit.com` → `reddit.com`, `support.industry.siemens.com` → `siemens.com`. |
+| Idle | `user-idle` | Seconds since last input. |
+| Screen lock and sleep | checked on every poll (see §9) | Otherwise time with a locked screen would be counted. |
+| Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. |
+| Google token | `keyring` | macOS Keychain / Windows Credential Manager. |
+| Charts | `recharts` | |
+| Tests | `cargo test` (core), `vitest` (UI) | |
 
-**Perché non Electron:** l'unico vantaggio era avere tutto in TypeScript, quindi leggibile. Visto che il codice non va letto, Tauri vince su peso, RAM e accesso alle API native.
+**Why not Electron:** its only advantage was having everything in TypeScript, i.e. readable. Since the code isn't read, Tauri wins on size, RAM and native API access.
 
-**Riferimento:** [ActivityWatch](https://github.com/ActivityWatch/activitywatch) (open source) per le tecniche di tracking. Non è una dipendenza.
+**Reference:** [ActivityWatch](https://github.com/ActivityWatch/activitywatch) (open source) for tracking techniques. Not a dependency.
 
 ---
 
-## 3. Architettura
+## 3. Architecture
 
 ```
-┌──────────────────────────── App Tauri ──────────────────────────────┐
-│  CORE RUST (sempre attivo, in tray)                                 │
+┌──────────────────────────── Tauri app ──────────────────────────────┐
+│  RUST CORE (always running, in tray)                                │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────┐ │
-│  │ Tracker      │  │ Riepiloghi   │  │ Sync Drive   │  │ Import / │ │
-│  │ ogni 2s:     │  │ sessioni e   │  │ ogni 5 min + │  │ Export   │ │
-│  │ app, titolo, │  │ dashboard    │  │ avvio/chiusura│ │          │ │
+│  │ Tracker      │  │ Summaries    │  │ Drive sync   │  │ Import / │ │
+│  │ every 2s:    │  │ sessions and │  │ every 5 min +│  │ Export   │ │
+│  │ app, title,  │  │ dashboard    │  │ start/quit   │  │          │ │
 │  │ URL, idle,   │  └──────┬───────┘  └──────┬───────┘  └────┬─────┘ │
 │  │ lock/sleep   │         │                 │               │       │
 │  └──────┬───────┘         ▼                 │               │       │
 │         └───────────► SQLite ◄──────────────┴───────────────┘       │
 │                         ▲                                           │
-│                         │ comandi (invoke)                          │
-│  UI (WebView React): Calendario · Lista · Dashboard · Impostazioni  │
+│                         │ commands (invoke)                         │
+│  UI (React WebView): Calendar · List · Dashboard · Settings         │
 └─────────────────────────┼───────────────────────────────────────────┘
                           ▼
-     Google Drive → cartella "tg_tracker/" (vedi §5)
+     Google Drive → "Kairos/" folder (see §5)
 ```
 
-**Flusso del tracker:**
-1. Ogni 2 secondi legge la finestra attiva. Calcola anche il **contesto**: il dominio del sito per i browser, il nome del workspace per VS Code e Cursor (vedi §4).
-2. Se app e contesto sono uguali a prima, **allunga** l'evento in corso (tecnica *heartbeat*), altrimenti ne apre uno nuovo. Il DB salva circa centinaia di righe al giorno.
-3. **Pausa automatica** in questi casi:
-   - inattività superiore a 5 minuti (configurabile);
-   - schermo bloccato;
-   - sospensione del PC.
-4. **Eccezioni all'inattività**: con Zoom, Meet o Teams in primo piano, oppure con un video in riproduzione (YouTube e simili), l'assenza di input non conta come inattività. Senza questa regola le call verrebbero tagliate.
-5. **Al rientro da una pausa lunga** (più di 15 minuti), una notifica chiede se vuoi registrare quel tempo con un'entry (es. riunione). Se la ignori, non succede nulla.
-6. Le **sessioni** si calcolano al volo e non si salvano: sono eventi separati da meno di N minuti (default 5).
+**Tracker flow** (`src-tauri/src/tracker/mod.rs`):
+1. Every 2 seconds read the foreground window and compute its **context**: site domain for browsers, workspace name for VS Code / Cursor (see §4).
+2. If app and context are unchanged, **extend** the current event (*heartbeat*); otherwise start a new one, contiguous with the previous. A few hundred rows per day.
+3. **Automatic pause** when:
+   - idle for more than 5 minutes: the event end is **back-dated** to the last input;
+   - screen locked (also when the lock screen app — `loginwindow` / `LockApp` — is in front);
+   - computer asleep: two polls more than 15 s apart → the event ends at the last poll.
+4. **"No foreground window"** for less than 10 s (happens while switching apps) does not interrupt the event.
+5. **Idle exceptions**: with Zoom/Meet/Teams in front, or a video site (YouTube…), the idle limit is 90 minutes, so calls aren't cut.
+6. **Coming back from a long pause** (> 15 min), a notification asks whether to record that time as an entry (e.g. meeting). Ignored → nothing happens. *(step 7)*
+7. **Sessions** are computed on the fly, never stored: events separated by less than N minutes (default 5).
 
 ---
 
-## 4. Cosa ho fatto in quel timeslot (riepilogo sessione)
+## 4. What did I do in this time slot (session summary)
 
-È la funzione chiave. Cliccando su una sessione, o selezionando una fascia oraria nel calendario, compare un riepilogo **gerarchico**: prima le app, e sotto le app "contenitore" il dettaglio. Esempio:
+The key feature. Clicking a session, or selecting a time range in the calendar, shows a **hierarchical** summary: apps first, and under "container" apps the detail:
 
 ```
-14:02 – 16:10 · 2h 08m attivi
+14:02 – 16:10 · 2h 08m active
 
 VS Code                 1h 05m
   └ robopack               52m
@@ -118,103 +123,103 @@ VS Code                 1h 05m
 Chrome                    41m
   └ github.com             18m
   └ siemens.com            15m
-  └ altro                   8m
+  └ other                   8m
 Telegram                  14m
-altre app                  8m
+other apps                 8m
 
-[ Crea entry ]
+[ Create entry ]
 ```
 
-**Regole anti-frammentazione:**
-- **Browser**: il dettaglio è per **dominio registrabile** (`reddit.com`), mai per URL o pagina.
-- **VS Code e Cursor**: il dettaglio è per **workspace**, preso dal titolo `file — <workspace> — Visual Studio Code`. Per le sessioni remote (`[SSH: piComputer]`) si tiene solo il nome del workspace.
-- Al massimo **5 voci per livello**. Le voci sotto 2 minuti o sotto il 3% della sessione finiscono in **"altro"** (soglie configurabili).
-- Le altre app (Telegram, Finder…) non hanno dettaglio: compare solo il nome.
-- **Nomi leggibili**: `Code` diventa `VS Code`, `chrome.exe` diventa `Chrome`, così lo stesso programma ha lo stesso nome su Mac e Windows.
+**Anti-fragmentation rules:**
+- **Browsers**: detail by **registrable domain** (`reddit.com`), never by URL or page. Exception: `google.com` and `microsoft.com` keep the subdomain (`meet.google.com` ≠ `docs.google.com`).
+- **VS Code / Cursor**: detail by **workspace**, from the title. On macOS the title is `file — workspace` (no app name); on Windows `file - workspace - Visual Studio Code`. Remote sessions (`[SSH: piComputer]`) keep only the workspace name.
+- At most **5 items per level**. Items under 2 minutes or under 3% of the session go into **"other"** (configurable).
+- Other apps (Telegram, Finder…) have no detail: name only.
+- **Readable names**: `Code` → `VS Code`, `chrome.exe` → `Chrome`, invisible characters stripped (`‎WhatsApp` → `WhatsApp`): same program, same name on Mac and Windows.
 
-**Info extra, solo se utili e senza frammentare:**
-- una riga di sintesi in alto, es. *"Principalmente: VS Code (robopack) · github.com"*;
-- numero di cambi di app nella sessione (un solo numero, utile per capire se era lavoro concentrato o dispersivo);
-- un indicatore se la sessione è già coperta in tutto o in parte da una tua entry.
+**Extra info, only when useful and not fragmented:**
+- a one-line summary on top, e.g. *"Mostly: VS Code (robopack) · github.com"*;
+- number of app switches in the session (one number: focused vs scattered work);
+- an indicator showing whether the session is already (partly) covered by an entry.
 
-Lo stesso riepilogo, con le stesse regole, si usa nella dashboard per l'intero periodo.
+The same summary, with the same rules, is used in the dashboard for a whole period.
 
 ---
 
-## 5. Sync tra dispositivi
+## 5. Sync across devices
 
-### Scelta: Google Drive API, cartella visibile, file per dispositivo
+### Choice: Google Drive API, visible folder, one file set per device
 
-Scope **`drive.file`**: l'app accede **solo ai file che crea lei**, ed è un permesso non sensibile. La cartella è **visibile** nel tuo Drive, quindi in futuro `/life-recap` potrà leggerla tramite il connettore Drive.
+Scope **`drive.file`**: the app only accesses **files it created**; non-sensitive scope. The folder is **visible** in the user's Drive, so `/life-recap` can later read it through the Drive connector.
 
 ```
-Il mio Drive/tg_tracker/
-├── devices/<deviceId>/state.json                  # progetti, entry, settings (snapshot)
-└── devices/<deviceId>/activity/2026-12-13.json.gz # attività del giorno
+My Drive/Kairos/
+├── devices/<deviceId>/state.json                  # projects, entries, settings (snapshot)
+└── devices/<deviceId>/activity/2026-12-13.json.gz # one day of activity
 ```
 
-**Algoritmo:**
-1. Scarica gli `state.json` degli altri dispositivi e unisce i record per `id`, tenendo quello con `updated_at` più recente (*last-write-wins*).
-2. Carica il proprio `state.json` intero: è piccolo, meno di 1 MB l'anno.
-3. Per l'attività carica **solo il file di oggi**, perché i giorni passati non cambiano più. Degli altri dispositivi scarica solo i file più recenti dell'ultima sync.
+**Algorithm:**
+1. Download other devices' `state.json` and merge records by `id`, keeping the most recent `updated_at` (*last-write-wins*).
+2. Upload its own full `state.json`: small, under 1 MB per year.
+3. Activity: upload **only today's file** (past days never change). From other devices download only files newer than the last sync.
 
-**Perché funziona bene:**
-- Ogni dispositivo scrive solo nella sua cartella, quindi non ci sono conflitti.
-- È offline-first: la sync recupera quando torna la rete.
-- Le cancellazioni si propagano grazie ai tombstone.
-- La dashboard vede l'attività di **tutti i PC**.
+**Why it works well:**
+- Each device writes only its own folder: no conflicts.
+- Offline-first: sync catches up when the network is back.
+- Deletions propagate through tombstones.
+- The dashboard sees activity from **all computers**.
 
-**Login Google (OAuth desktop):**
-- Client "Desktop app" su Google Cloud Console con Drive API abilitata, redirect loopback `127.0.0.1` + PKCE.
-- Refresh token nel keyring dell'OS.
-- ⚠️ La schermata di consenso va impostata **"In production"**: in "Testing" il token scade ogni 7 giorni. Da verificare in fase di setup.
+**Google login (desktop OAuth):**
+- "Desktop app" OAuth client in Google Cloud Console, Drive API enabled, loopback redirect `127.0.0.1` + PKCE.
+- Refresh token in the OS keyring.
+- ⚠️ The consent screen must be **"In production"**: in "Testing" the token expires every 7 days. To verify during setup.
 
-### Alternative valutate
+### Alternatives considered
 
-| Opzione | Pro | Contro | Verdetto |
+| Option | Pros | Cons | Verdict |
 |---|---|---|---|
-| **A. Drive API, file per dispositivo** | Gratis, nessun server, funziona col portable, dati leggibili fuori dall'app | Non è in tempo reale (ritardo massimo 5 minuti), serve configurare OAuth una volta | ✅ **Scelta** |
-| B. Cartella sincronizzata (Drive Desktop, iCloud, Syncthing) | Zero OAuth, stesso formato di file di A | Serve il client di sync su ogni PC, quindi niente portable su PC altrui | Ripiego |
-| C. Server sul Raspberry Pi (PocketBase) + Tailscale | Sync istantanea, dashboard web anche da telefono | Il Pi deve restare acceso e raggiungibile, i backup sono a carico tuo | Solo se serve una dashboard web |
-| D. Database cloud gestito (Supabase, Turso) | Sync robusta | Un altro account, dati presso terzi, più codice per l'offline | Non giustificato |
-| E. Google Sheets come database | Leggibile a occhio | Lento, limiti API, schema fragile | ❌ |
-| F. Framework CRDT/local-first | Merge automatico | Over-engineering per un solo utente | ❌ |
+| **A. Drive API, files per device** | Free, no server, works with the portable build, data readable outside the app | Not real time (≤ 5 min delay), one-time OAuth setup | ✅ **Chosen** |
+| B. Synced folder (Drive Desktop, iCloud, Syncthing) | No OAuth, same file format as A | Needs the sync client on every computer, so no portable use on other PCs | Fallback |
+| C. Server on the Raspberry Pi (PocketBase) + Tailscale | Instant sync, web dashboard from the phone | Pi must stay on and reachable, backups are on the user | Only if a web dashboard is wanted |
+| D. Managed cloud DB (Supabase, Turso) | Robust sync | Another account, third-party data, more offline code | Not justified |
+| E. Google Sheets as DB | Human-readable | Slow, API limits, fragile schema | ❌ |
+| F. CRDT / local-first frameworks | Automatic merge | Over-engineering for a single user | ❌ |
 
 ---
 
-## 6. Dashboard (dentro l'app)
+## 6. Dashboard (in the app)
 
-Mostra **cosa è successo** nel periodo scelto, senza analisi né consigli.
+Shows **what happened** in the chosen period, with no analysis or advice.
 
-**Selettore del periodo:** Oggi · Ultima settimana · Ultimo mese · Personalizzato (da/a).
+**Period selector:** Today · Last week · Last month · Custom (from/to).
 
-**Contenuto:**
-- **Tempo attivo totale** e **tempo coperto da entry** (es. "32h attive, 27h in entry");
-- **Tempo per progetto e categoria**, preso dalle tue entry;
-- **Tempo per giorno**: barre impilate per progetto, più il tempo non assegnato;
-- **App, siti e progetti VS Code**: lo stesso riepilogo gerarchico del §4, calcolato su tutto il periodo;
-- filtro per dispositivo (tutti, Mac, Windows).
+**Content:**
+- **Total active time** and **time covered by entries** (e.g. "32h active, 27h in entries");
+- **Time per project and category**, from entries;
+- **Time per day**: bars stacked by project, plus unassigned time;
+- **Apps, sites and VS Code projects**: the hierarchical summary of §4 over the whole period;
+- device filter (all, Mac, Windows).
 
-L'analisi vera (trend, confronti, considerazioni) si fa **fuori dall'app** con l'export o, in futuro, con `/life-recap`.
+Real analysis (trends, comparisons, conclusions) happens **outside the app** via export or, later, `/life-recap`.
 
 ---
 
-## 7. Import / Export (solo formato dell'app)
+## 7. Import / Export (app format only)
 
-| Funzione | Formato | Note |
+| Feature | Format | Notes |
 |---|---|---|
-| **Export completo** | `tg_tracker-export-AAAA-MM-GG.zip` con `data.json` (tutte le tabelle + `format_version`) | È anche un backup. Ripristinabile al 100%. |
-| **Import completo** | lo stesso `.zip` | Unisce per `id` con last-write-wins, quindi è **idempotente**: reimportare lo stesso file non crea duplicati. |
-| **Export CSV** | `entries.csv`, `activity.csv` (filtro per periodo) | Per analizzare i dati fuori dall'app (Excel, Sheets, Claude). |
-| Backup automatico locale | copia del DB una volta al giorno, ultime 7 tenute | Protezione extra oltre a Drive. |
+| **Full export** | `kairos-export-YYYY-MM-DD.zip` with `data.json` (all tables + `format_version`) | Also a backup. 100% restorable. |
+| **Full import** | the same `.zip` | Merges by `id` with last-write-wins, so it is **idempotent**: re-importing creates no duplicates. |
+| **CSV export** | `entries.csv`, `activity.csv` (period filter) | For analysis outside the app (Excel, Sheets, Claude). |
+| Automatic local backup | DB copy once a day, last 7 kept | Extra safety on top of Drive. |
 
-Test obbligatorio di round-trip: export → import su DB vuoto → contenuto identico.
+Mandatory round-trip test: export → import into an empty DB → identical content.
 
 ---
 
-## 8. Modello dati (SQLite)
+## 8. Data model (SQLite)
 
-`id` = **UUID** generati sul client. Orari in **UTC, millisecondi Unix**; il fuso orario si applica solo nella UI. I record sincronizzati hanno `updated_at` e `deleted` (tombstone), e **non si fa mai `DELETE`**.
+`id` = client-generated **UUID**. Times in **UTC Unix milliseconds**; time zone only in the UI. Synced records have `updated_at` and `deleted` (tombstone); **never `DELETE`**. Schema changes are appended to `MIGRATIONS` in `db.rs` (tracked with `PRAGMA user_version`).
 
 ```sql
 CREATE TABLE activity_events (
@@ -222,9 +227,9 @@ CREATE TABLE activity_events (
   device_id    TEXT NOT NULL,
   start_ms     INTEGER NOT NULL,
   end_ms       INTEGER NOT NULL,
-  app          TEXT NOT NULL,     -- nome normalizzato: "VS Code", "Chrome"
-  title        TEXT,              -- titolo grezzo (per debug ed export)
-  url          TEXT,              -- URL grezzo
+  app          TEXT NOT NULL,     -- normalized name: "VS Code", "Chrome"
+  title        TEXT,              -- raw title (debug and export)
+  url          TEXT,              -- raw URL
   context_kind TEXT,              -- NULL | 'site' | 'workspace'
   context      TEXT               -- "reddit.com" | "robopack"
 );
@@ -236,7 +241,7 @@ CREATE TABLE projects (
 
 CREATE TABLE time_entries (
   id TEXT PRIMARY KEY, project_id TEXT REFERENCES projects(id),
-  description TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER,  -- NULL = timer in corso
+  description TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER,  -- NULL = running timer
   source TEXT,            -- 'manual' | 'timer' | 'session'
   device_id TEXT, updated_at INTEGER NOT NULL, deleted INTEGER DEFAULT 0
 );
@@ -244,57 +249,66 @@ CREATE TABLE time_entries (
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL);
 ```
 
-**Conservazione:** `activity_events` è indipendente da `time_entries`: nessuna foreign key, nessuna cancellazione a cascata. Non viene mai cancellata automaticamente. Il volume stimato è di qualche centinaio di righe al giorno per PC, quindi poche decine di MB all'anno: nessun bisogno di sfoltire.
+**Retention:** `activity_events` is independent of `time_entries`: no foreign key, no cascade. Never deleted automatically. A few hundred rows per day per computer, a few tens of MB per year: no need to prune.
 
-**Perché `context` viene calcolato e salvato subito:** dominio e workspace vengono estratti una volta sola, al momento del tracking. Così riepiloghi e dashboard sono semplici `GROUP BY app, context`, veloci anche su mesi di dati. Titolo e URL grezzi restano salvati per poter ricalcolare il contesto se le regole di estrazione migliorano.
+**Why `context` is computed and stored right away:** domain and workspace are extracted once, at tracking time, so summaries and dashboard are plain `GROUP BY app, context`, fast over months of data. Raw title and URL stay stored so context can be recomputed if extraction rules improve.
 
 ---
 
-## 9. Implementazione per piattaforma
+## 9. Platform implementation
 
 ### macOS
-- **Permessi**:
-  - "Registrazione schermo", senza cui i titoli delle finestre (e quindi i workspace VS Code) non sono leggibili;
-  - "Automazione" per ciascun browser, per leggere gli URL.
-  - Al primo avvio una schermata guidata li richiede e controlla se sono stati concessi.
-- **Blocco**: a ogni lettura si controlla `CGSessionCopyCurrentDictionary` → `CGSSessionScreenIsLocked`.
-- **Sospensione** (uguale su Windows): se tra due letture passano più di 15 secondi, il PC era sospeso e l'evento si chiude all'ultima lettura. Più semplice e affidabile che ascoltare le notifiche dell'OS.
-- **Firefox**: non espone l'URL su Mac, quindi niente contesto (il titolo resta salvato). Usare i titoli come contesto frammenterebbe troppo.
-- **Titolo VS Code su Mac**: è `file — workspace`, senza il nome dell'app in fondo. Il parser gestisce entrambi i formati.
-- **Firma**: senza un Apple Developer account (99 €/anno), l'app si apre con tasto destro → Apri. ⚠️ Con build non firmate macOS può **revocare i permessi a ogni aggiornamento**.
-- **Portable**: il `.app` è già autonomo, si distribuisce in `.zip` o `.dmg`.
+- **Permissions**:
+  - "Screen Recording": without it window titles (hence VS Code workspaces) are empty;
+  - "Automation" per browser, to read URLs (`NSAppleEventsUsageDescription` in `src-tauri/Info.plist`).
+  - The UI shows a warning with a "Grant permission" button when Screen Recording is missing.
+- **Lock**: every poll checks `CGSessionCopyCurrentDictionary` → `CGSSessionScreenIsLocked`.
+- **Sleep** (same on Windows): two polls more than 15 s apart.
+- **Memory**: window reading is wrapped in an Objective-C autorelease pool, otherwise polling all day leaks memory.
+- **Firefox**: no AppleScript URL on Mac, so no context (title is still stored).
+- **Signing**: without an Apple Developer account (99 €/year), open with right click → Open. ⚠️ Unsigned builds may **lose permissions on every update** → use a self-signed certificate (see §12).
+- **Portable**: the `.app` is self-contained; ship as `.zip` or `.dmg`.
+- **Menu bar icon**: monochrome template (`src-tauri/icons/tray-template.png`), tinted by macOS.
 
 ### Windows
-- Titoli e URL (con UI Automation) leggibili senza permessi speciali.
-- **Blocco**: `OpenInputDesktop` / `SwitchDesktop` falliscono mentre è attiva la schermata di blocco. **Sospensione**: come su Mac (salto tra due letture).
-- **WebView2**: preinstallato su Windows 10 e 11.
-- **Portable**: `.exe` autonomo in uno zip. **SmartScreen** senza firma: "Ulteriori informazioni" → "Esegui comunque".
+- Titles and URLs (UI Automation) readable without special permissions.
+- **Lock**: `OpenInputDesktop` / `SwitchDesktop` fail while the lock screen is shown.
+- **WebView2**: preinstalled on Windows 10 and 11.
+- **Portable**: standalone `Kairos.exe` + `portable.txt` in a zip (built by CI). **SmartScreen** without signing: "More info" → "Run anyway".
+- Tray icon: the colored app icon.
 
-### Dove stanno i dati
-- Se accanto all'eseguibile c'è `portable.txt`, i dati vanno in `./data/` accanto all'app.
-- Altrimenti vanno nella cartella standard dell'OS: `~/Library/Application Support/dev.peppos.tgtracker` (Mac), `%APPDATA%\dev.peppos.tgtracker` (Windows). Le build di sviluppo usano lo stesso percorso con suffisso `-dev`.
-- Il token Google resta sempre nel keyring dell'OS.
+### Where data lives
+- If `portable.txt` sits next to the executable → `./data/` next to it.
+- Otherwise the OS app-data folder: `~/Library/Application Support/dev.peppos.kairos` (Mac), `%APPDATA%\dev.peppos.kairos` (Windows). Development builds use the same path with a `-dev` suffix.
+- DB file: `kairos.db`. The Google token always stays in the OS keyring.
 
 ### Build
-GitHub Actions con `tauri-apps/tauri-action`, matrice `macos-latest` + `windows-latest`. A ogni tag escono `.dmg`/`.app.zip` ed `.exe`/`.msi`.
+GitHub Actions with `tauri-apps/tauri-action`, matrix `macos-latest` + `windows-latest`. Each `v*` tag produces `.dmg`/`.app` and the Windows installer + portable zip.
+
+### Branding
+- Name **Kairos**, teal palette (`#2DD4BF` → `#0F766E`) with an amber "moment" accent (`#FCD34D`).
+- Icon sources in `assets/` (`icon.svg`, `tray.svg`). Regenerate with `npx tauri icon assets/icon.svg` (then delete `src-tauri/icons/android` and `ios`); the tray icon is the 64×64 output of `assets/tray.svg`.
 
 ---
 
-## 10. Struttura cartelle
+## 10. Folder structure
 
 ```
-tg_tracker/
+tg_tracker/                  # repo folder (name chosen by the user)
 ├── CLAUDE.md
-├── src/                     # UI React (solo viste)
-│   └── views/               # Calendar, List, Dashboard, Settings
-├── src-tauri/src/
-│   ├── lib.rs               # setup, tray, comandi esposti alla UI
-│   ├── tracker/             # mod.rs (loop + logica testata), mac.rs, windows.rs
-│   ├── context.rs           # normalizzazione nomi app, dominio, workspace VS Code
-│   ├── db.rs                # schema, migrazioni, query
-│   ├── summary.rs           # sessioni + riepilogo gerarchico (§4) + dashboard (§6)
-│   ├── sync/                # drive.rs (API + OAuth), merge.rs
-│   └── io/                  # export.rs, import.rs
+├── assets/                  # icon sources (SVG)
+├── src/                     # React UI (views only)
+├── src-tauri/
+│   ├── Info.plist           # macOS permission texts
+│   ├── icons/               # generated app icons + tray-template.png
+│   └── src/
+│       ├── lib.rs           # setup, tray, commands exposed to the UI
+│       ├── tracker/         # mod.rs (loop + tested state machine), mac.rs, windows.rs
+│       ├── context.rs       # app name normalization, domain, VS Code workspace
+│       ├── db.rs            # schema, migrations, queries
+│       ├── summary.rs       # sessions + hierarchical summary (§4) + dashboard (§6)  [step 2]
+│       ├── sync/            # drive.rs (API + OAuth), merge.rs                       [step 6]
+│       └── io/              # export.rs, import.rs                                   [step 5]
 └── .github/workflows/build.yml
 ```
 
@@ -302,55 +316,57 @@ tg_tracker/
 
 ## 11. Roadmap
 
-1. **Tracker affidabile**: finestra attiva, URL, contesto (dominio e workspace), idle, lock e sleep salvati su SQLite. *Il tracking prima di tutto: tutto il resto dipende dalla qualità di questi dati.*
-2. **Timeline e riepilogo sessione**: vista Calendario con il riepilogo gerarchico del §4.
-3. **Progetti ed entry**: CRUD, timer, "Crea entry" da sessione, vista Lista.
-4. **Dashboard** con selettore del periodo.
+1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
+2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4.
+3. **Projects and entries**: CRUD, timer, "Create entry" from a session, List view.
+4. **Dashboard** with period selector.
 5. **Import/export**.
-6. **Sync Google Drive**.
-7. **Rifiniture**: notifica al rientro dall'inattività, eccezioni per call e video.
+6. **Google Drive sync**.
+7. **Polish**: notification when back from idle, settings (autostart, idle limits).
 
 ---
 
-## 12. Flusso di sviluppo Mac + Windows
+## 12. Development workflow (Mac + Windows)
 
-**Principio:** si sviluppa sul **Mac**, la CI su GitHub compila e testa **sempre anche per Windows**, e le parti specifiche di Windows si provano su una macchina Windows vera.
+**Principle:** develop on the **Mac**; CI on GitHub **always** builds and tests for Windows too; Windows-specific parts are tested on a real Windows machine.
 
 ### Setup
-- **Repo Git privato su GitHub** fin dal primo commit: serve per la CI e per spostare il codice tra le macchine.
-- **Mac**: Xcode Command Line Tools, Rust (`rustup`), Node LTS, npm. L'utente installa i tool con **Homebrew**.
-- **Windows** (PC fisico o VM): Rust (toolchain MSVC), Visual Studio Build Tools con "Sviluppo desktop con C++", Node LTS, npm, Git. Opzioni per la macchina:
-  - un PC Windows fisico, la soluzione migliore;
-  - una VM sul Mac (Parallels o UTM con Windows 11 ARM). Va bene per sviluppo e test, ma l'URL dei browser e il blocco schermo vanno comunque verificati su un PC vero prima di usarla ogni giorno.
-- Claude Code installato su **entrambe** le macchine, con lo stesso repo e lo stesso CLAUDE.md. Su Windows si fa `git pull`, si prova e si correggono lì i problemi specifici di Windows.
+- **Private GitHub repo** (created by the user): needed for CI and to move code between machines.
+- **Mac**: Xcode Command Line Tools, Rust (`rustup`), Node LTS, npm.
+- **Windows** (physical PC or VM): Rust (MSVC toolchain), Visual Studio Build Tools with "Desktop development with C++", Node LTS, npm, Git. Machine options:
+  - a physical Windows PC, best;
+  - a VM on the Mac (Parallels or UTM with Windows 11 ARM): fine for development, but browser URLs and screen lock must still be checked on a real PC before daily use.
+- Claude Code on **both** machines, same repo and same CLAUDE.md. On Windows: `git pull`, test, fix Windows-specific issues there.
+- Run in development: `npm run tauri dev`. Rust tests: `cd src-tauri && cargo test`.
 
-### CI (GitHub Actions, dal giorno 1)
-- A ogni push: `cargo test` + `cargo clippy` + build su `macos-latest` **e** `windows-latest`. Se una modifica fatta sul Mac rompe Windows, lo si vede subito.
-- A ogni tag `v*`: `tauri-action` produce `.dmg`/`.app.zip` ed `.exe` portable come release.
-- **Non** si fa cross-compilazione locale verso Windows: su Tauri è sperimentale e fragile. Per questo serve la CI.
+### CI (GitHub Actions)
+- Every push: `cargo test` + `cargo clippy` + build on `macos-latest` **and** `windows-latest`. A Mac change that breaks Windows is caught immediately.
+- Every `v*` tag: `tauri-action` builds the apps into a draft release; the Windows portable zip is uploaded as an artifact.
+- **No** local cross-compilation to Windows: experimental and fragile with Tauri. That's what CI is for.
 
-### Come è organizzato il codice
-- Il codice specifico di ogni OS sta **solo** in `tracker/`, dietro `#[cfg(target_os = "...")]`, con un'interfaccia comune (`fn active_window() -> WindowInfo`).
-- Tutto il resto (contesto, sessioni, riepiloghi, sync, import/export) è uguale su entrambi gli OS e viene testato con **dati di esempio reali** (titoli e URL raccolti da Mac e Windows) in `src-tauri/tests/fixtures/`.
+### Code organization
+- OS-specific code lives **only** in `tracker/mac.rs` and `tracker/windows.rs`, behind `#[cfg(...)]`, with the same function names (`active_window`, `browser_url`, `is_screen_locked`, `screen_recording_granted`, `request_screen_recording`).
+- Everything else (context, sessions, summaries, sync, import/export) is OS-independent and tested with **real sample data** (titles and URLs collected from Mac and Windows).
 
-### Dati durante lo sviluppo
-- Le build di sviluppo usano una **cartella dati separata** (`tg_tracker-dev`) e una **cartella Drive separata** (`tg_tracker-dev/`), così i test non sporcano i dati reali.
+### Data during development
+- Development builds use a **separate data folder** (`…-dev`) and will use a **separate Drive folder** (`Kairos-dev/`), so tests never touch real data.
 
-### Permessi macOS durante lo sviluppo
-- Con `npm run tauri dev` lanciato dal terminale di VS Code, macOS attribuisce i permessi a **VS Code** (verificato): "Registrazione schermo" e "Automazione" vanno concessi a VS Code. Dopo aver concesso il permesso serve riavviare l'app.
-- Quando si inizia a usare l'app ogni giorno, conviene firmarla con un **certificato self-signed** creato in "Accesso Portachiavi". L'identità della firma resta la stessa tra una build e l'altra, così macOS non revoca i permessi a ogni aggiornamento. Gratis, senza Apple Developer account.
+### macOS permissions during development
+- With `npm run tauri dev` launched from the VS Code terminal, macOS attributes permissions to **VS Code** (verified): grant "Screen Recording" and "Automation" to VS Code. Restart the app after granting.
+- For daily use, sign the app with a **self-signed certificate** created in Keychain Access: the signing identity stays the same across builds, so macOS doesn't revoke permissions on every update. Free, no Apple Developer account. Then remove the permissions from VS Code.
 
-### Validazione di ogni step
-- Per lo step 1 (tracker) serve una **checklist manuale per OS**. Va completata su Mac **e** su Windows prima di passare allo step 2:
-  - app normale;
-  - Chrome con URL;
-  - Safari (Mac) / Edge (Windows);
-  - workspace VS Code, anche remoto via SSH;
-  - inattività;
-  - blocco schermo;
-  - sospensione;
-  - call su Meet.
-- **Prova sul campo**: una settimana di uso reale **in parallelo a Toggl** su entrambi i PC, poi si confrontano i totali giorno per giorno. Se la differenza è sotto il 5%, il tracking è affidabile.
+### Validating each step
+- Step 1 (tracker) needs a **manual checklist per OS**, completed on Mac **and** Windows before step 2 is considered done:
+  - [x] regular app (Mac)
+  - [x] Chrome with URL (Mac)
+  - [x] Safari (Mac) / [ ] Edge (Windows)
+  - [x] VS Code workspace (Mac) / [ ] remote over SSH
+  - [ ] idle (5+ min without input)
+  - [x] screen lock / lid closed (Mac)
+  - [ ] sleep
+  - [ ] Meet call
+  - [ ] everything on Windows
+- **Field test**: one week of real use **alongside Toggl** on both computers, then compare daily totals. Under 5% difference → tracking is reliable.
 
-### Dopo (fuori da questo progetto)
-- Collegare la skill **`/life-recap`** ai dati della settimana nella cartella Drive `tg_tracker/`. Il formato andrà definito allora: un export settimanale dedicato, oppure la lettura diretta dei file di sync.
+### Later (outside this project)
+- Connect the **`/life-recap`** skill to the week's data in the Drive `Kairos/` folder. Format to be defined then: a dedicated weekly export, or reading the sync files directly.

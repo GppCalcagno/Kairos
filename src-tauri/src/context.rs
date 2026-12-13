@@ -59,6 +59,7 @@ pub fn normalize_app(app_name: &str, process_path: &Path) -> String {
         "firefox" | "mozilla firefox" => "Firefox",
         "safari" => "Safari",
         "arc" => "Arc",
+        "kairos" => "Kairos", // dev builds run the raw binary, named in lowercase
         "zoom.us" | "zoom" | "zoom workplace" => "Zoom",
         "microsoft teams" | "ms-teams" | "teams" => "Teams",
         _ => return name,

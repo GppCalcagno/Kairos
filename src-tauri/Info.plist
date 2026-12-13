@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSAppleEventsUsageDescription</key>
-  <string>tg_tracker legge l'indirizzo della scheda attiva del browser per registrare su quale sito lavori. I dati restano sul tuo computer e sul tuo Google Drive.</string>
+  <string>Kairos reads the address of the active browser tab to record which website you are working on. Your data stays on your computer and in your own Google Drive.</string>
 </dict>
 </plist>

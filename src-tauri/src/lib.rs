@@ -50,10 +50,10 @@ fn request_screen_recording() -> bool {
 /// - otherwise the OS app-data folder, with a "-dev" suffix for development
 ///   builds so testing never touches real data.
 fn data_dir(app: &AppHandle) -> PathBuf {
-    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
-        if exe_dir.join("portable.txt").exists() {
-            return exe_dir.join("data");
-        }
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from))
+        && exe_dir.join("portable.txt").exists()
+    {
+        return exe_dir.join("data");
     }
     let base = app.path().app_data_dir().expect("no app data dir");
     if cfg!(debug_assertions) {
@@ -82,9 +82,9 @@ pub fn run() {
         .setup(|app| {
             let dir = data_dir(app.handle());
             std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join("tg_tracker.db"))?;
+            let conn = db::open(&dir.join("kairos.db"))?;
 
-            // Start at login by default in real builds (can be turned off later in Settings).
+            // Start at login by default in release builds (can be turned off later in Settings).
             if !cfg!(debug_assertions) && db::get_setting(&conn, "autostart_initialized")?.is_none() {
                 let _ = app.autolaunch().enable();
                 db::set_setting(&conn, "autostart_initialized", "1")?;
@@ -99,12 +99,19 @@ pub fn run() {
             app.manage(AppState { db, status, data_dir: dir });
 
             // Menu bar / system tray icon: the app keeps tracking when the window is closed.
-            let open = MenuItem::with_id(app, "open", "Apri tg_tracker", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Esci (ferma il tracking)", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open Kairos", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit (stops tracking)", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
+            // macOS: monochrome "template" icon, tinted by the system like native menu bar icons.
+            // Windows: the colored app icon (a black icon would vanish on a dark taskbar).
+            #[cfg(target_os = "macos")]
+            let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+            #[cfg(not(target_os = "macos"))]
+            let tray_icon = app.default_window_icon().expect("no icon").clone();
             TrayIconBuilder::new()
-                .icon(app.default_window_icon().expect("no icon").clone())
-                .tooltip("tg_tracker")
+                // Template rendering on macOS; a plain icon elsewhere.
+                .icon_templated(tray_icon)
+                .tooltip("Kairos")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main_window(app),
@@ -115,7 +122,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window only hides it; "Esci" in the tray quits.
+            // Closing the window only hides it; "Quit" in the tray menu quits.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();

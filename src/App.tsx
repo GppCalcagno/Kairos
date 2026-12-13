@@ -30,11 +30,11 @@ type EventRow = {
 };
 
 const STATE_LABEL: Record<TrackerStatus["state"], string> = {
-  starting: "Avvio…",
-  active: "Sto tracciando",
-  idle: "In pausa: inattivo",
-  locked: "In pausa: schermo bloccato",
-  no_window: "Nessuna finestra attiva",
+  starting: "Starting…",
+  active: "Tracking",
+  idle: "Paused: away",
+  locked: "Paused: screen locked",
+  no_window: "No active window",
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -52,7 +52,7 @@ function fmtDuration(ms: number) {
   return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : m > 0 ? `${m}m ${String(sec).padStart(2, "0")}s` : `${sec}s`;
 }
 function fmtTime(ms: number) {
-  return new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 export default function App() {
@@ -111,10 +111,10 @@ export default function App() {
             <span>
               {t.app}
               {t.context ? ` · ${t.context}` : ""}
-              {t.since_ms ? ` · da ${fmtTime(t.since_ms)}` : ""}
+              {t.since_ms ? ` · since ${fmtTime(t.since_ms)}` : ""}
             </span>
           )}
-          {t?.state === "idle" && <span>nessun input da {fmtDuration(t.idle_s * 1000)}</span>}
+          {t?.state === "idle" && <span>no input for {fmtDuration(t.idle_s * 1000)}</span>}
         </div>
         {status?.dev_build && <span className="badge">DEV</span>}
       </header>
@@ -122,27 +122,27 @@ export default function App() {
       {status && !status.screen_recording && (
         <div className="warning">
           <p>
-            <strong>Manca il permesso "Registrazione schermo".</strong> Senza, macOS non mostra i titoli delle
-            finestre e non posso riconoscere i progetti di VS Code.
+            <strong>Screen Recording permission is missing.</strong> Without it macOS hides window titles, so
+            VS Code projects can't be recognized.
           </p>
-          <button onClick={() => invoke("request_screen_recording")}>Concedi permesso</button>
+          <button onClick={() => invoke("request_screen_recording")}>Grant permission</button>
           <p className="hint">
-            Se il popup non compare: Impostazioni di Sistema → Privacy e sicurezza → Registrazione schermo e audio
-            → attiva tg_tracker (in sviluppo: il Terminale o VS Code), poi riavvia l'app.
+            If no prompt appears: System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording →
+            enable Kairos (in development: VS Code or your terminal), then restart the app.
           </p>
         </div>
       )}
-      {error && <div className="warning">Errore: {error}</div>}
+      {error && <div className="warning">Error: {error}</div>}
 
       <nav className="day">
         <button onClick={() => setDay(new Date(day.getTime() - DAY_MS))}>‹</button>
-        <span>{day.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}</span>
+        <span>{day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</span>
         <button disabled={isToday} onClick={() => setDay(new Date(day.getTime() + DAY_MS))}>›</button>
-        <span className="total">Totale attivo: {fmtDuration(totals.total)}</span>
+        <span className="total">Active time: {fmtDuration(totals.total)}</span>
       </nav>
 
       <section>
-        <h2>Riepilogo del giorno</h2>
+        <h2>Day summary</h2>
         <table>
           <tbody>
             {totals.apps.map((a) => (
@@ -166,16 +166,16 @@ export default function App() {
       </section>
 
       <section>
-        <h2>Eventi registrati ({events.length})</h2>
+        <h2>Recorded events ({events.length})</h2>
         <table className="events">
           <thead>
             <tr>
-              <th>Inizio</th>
-              <th>Fine</th>
-              <th>Durata</th>
+              <th>Start</th>
+              <th>End</th>
+              <th>Duration</th>
               <th>App</th>
-              <th>Contesto</th>
-              <th>Titolo / URL</th>
+              <th>Context</th>
+              <th>Title / URL</th>
             </tr>
           </thead>
           <tbody>
@@ -196,7 +196,7 @@ export default function App() {
         </table>
       </section>
 
-      <footer>Dati salvati in: {status?.data_dir}</footer>
+      <footer>Data folder: {status?.data_dir}</footer>
     </main>
   );
 }
