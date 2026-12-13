@@ -1,23 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Kairos: the right moment (amber spark) inside the circle of time (teal ring). -->
+  <!-- Kairos owl: it quietly watches what you do. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#134E4A"/>
-      <stop offset="1" stop-color="#042F2E"/>
+    <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF7ED"/><stop offset="1" stop-color="#FED7AA"/>
     </linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FB923C"/><stop offset="1" stop-color="#EA580C"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#FCD34D" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#FCD34D" stop-opacity="0"/>
+    <linearGradient id="wing" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EA580C"/><stop offset="1" stop-color="#C2410C"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.38" cy="0.25" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <!-- macOS-style squircle with the standard transparent margin -->
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#shine)"/>
-  <circle cx="512" cy="512" r="270" fill="none" stroke="#2DD4BF" stroke-width="44"/>
-  <circle cx="512" cy="512" r="200" fill="url(#glow)"/>
-  <path d="M512 330 C 530 470 554 494 694 512 C 554 530 530 554 512 694 C 494 554 470 530 330 512 C 470 494 494 470 512 330 Z" fill="#FCD34D"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#cream)"/>
+  <!-- shadow on the ground -->
+  <ellipse cx="512" cy="850" rx="200" ry="22" fill="#C2410C" opacity="0.18"/>
+  <!-- ear tufts -->
+  <path d="M 330 335 L 352 228 L 438 302 Z" fill="#EA580C"/>
+  <path d="M 694 335 L 672 228 L 586 302 Z" fill="#EA580C"/>
+  <!-- wings -->
+  <path d="M 285 470 C 215 540 222 690 300 760 C 320 680 318 560 285 470 Z" fill="url(#wing)"/>
+  <path d="M 739 470 C 809 540 802 690 724 760 C 704 680 706 560 739 470 Z" fill="url(#wing)"/>
+  <!-- body -->
+  <path d="M 512 268 C 700 268 758 400 758 560 C 758 740 650 832 512 832 C 374 832 266 740 266 560 C 266 400 324 268 512 268 Z" fill="url(#body)"/>
+  <path d="M 512 268 C 700 268 758 400 758 560 C 758 740 650 832 512 832 C 374 832 266 740 266 560 C 266 400 324 268 512 268 Z" fill="url(#shine)"/>
+  <!-- belly with feathers -->
+  <ellipse cx="512" cy="662" rx="168" ry="148" fill="#FFEDD5"/>
+  <path d="M 440 640 q 20 18 40 0 M 500 680 q 20 18 40 0 M 560 640 q 20 18 40 0 M 470 730 q 20 18 40 0 M 530 730 q 20 18 40 0" fill="none" stroke="#FDBA74" stroke-width="11" stroke-linecap="round"/>
+  <!-- eyes -->
+  <circle cx="420" cy="458" r="102" fill="#FFFFFF" stroke="#7C2D12" stroke-width="14"/>
+  <circle cx="604" cy="458" r="102" fill="#FFFFFF" stroke="#7C2D12" stroke-width="14"/>
+  <circle cx="434" cy="468" r="46" fill="#1C1917"/>
+  <circle cx="618" cy="468" r="46" fill="#1C1917"/>
+  <circle cx="450" cy="448" r="15" fill="#FFFFFF"/>
+  <circle cx="634" cy="448" r="15" fill="#FFFFFF"/>
+  <!-- beak -->
+  <path d="M 486 548 L 538 548 L 512 594 Z" fill="#F59E0B" stroke="#7C2D12" stroke-width="8" stroke-linejoin="round"/>
+  <!-- feet -->
+  <path d="M 445 826 l -18 30 M 472 828 l 0 34 M 552 828 l 0 34 M 579 826 l 18 30" stroke="#B45309" stroke-width="15" stroke-linecap="round"/>
 </svg>

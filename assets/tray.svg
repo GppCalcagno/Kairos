@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Menu bar template icon: black + transparency only, macOS tints it. -->
-  <circle cx="512" cy="512" r="400" fill="none" stroke="#000" stroke-width="110"/>
-  <path d="M512 210 C 540 440 584 484 814 512 C 584 540 540 584 512 814 C 484 584 440 540 210 512 C 440 484 484 440 512 210 Z" fill="#000"/>
+  <!-- Menu bar template icon: owl silhouette with cut-out eyes. Black + transparency only. -->
+  <path fill="#000" fill-rule="evenodd" d="
+    M 512 190 C 600 190 668 215 712 262 L 760 120 L 790 330 C 830 400 846 480 846 560
+    C 846 790 700 920 512 920 C 324 920 178 790 178 560 C 178 480 194 400 234 330 L 264 120 L 312 262
+    C 356 215 424 190 512 190 Z
+    M 380 330 A 125 125 0 1 0 380.1 330 Z
+    M 644 330 A 125 125 0 1 0 644.1 330 Z"/>
+  <circle cx="395" cy="470" r="55" fill="#000"/>
+  <circle cx="629" cy="470" r="55" fill="#000"/>
 </svg>
