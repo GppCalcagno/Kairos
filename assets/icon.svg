@@ -1,45 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Kairos owl: it quietly watches what you do. -->
-  <defs>
-    <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFF7ED"/><stop offset="1" stop-color="#FED7AA"/>
-    </linearGradient>
-    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FB923C"/><stop offset="1" stop-color="#EA580C"/>
-    </linearGradient>
-    <linearGradient id="wing" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#EA580C"/><stop offset="1" stop-color="#C2410C"/>
-    </linearGradient>
-    <radialGradient id="shine" cx="0.38" cy="0.25" r="0.5">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <!-- macOS-style squircle with the standard transparent margin -->
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#cream)"/>
-  <!-- shadow on the ground -->
-  <ellipse cx="512" cy="850" rx="200" ry="22" fill="#C2410C" opacity="0.18"/>
-  <!-- ear tufts -->
-  <path d="M 330 335 L 352 228 L 438 302 Z" fill="#EA580C"/>
-  <path d="M 694 335 L 672 228 L 586 302 Z" fill="#EA580C"/>
-  <!-- wings -->
-  <path d="M 285 470 C 215 540 222 690 300 760 C 320 680 318 560 285 470 Z" fill="url(#wing)"/>
-  <path d="M 739 470 C 809 540 802 690 724 760 C 704 680 706 560 739 470 Z" fill="url(#wing)"/>
-  <!-- body -->
-  <path d="M 512 268 C 700 268 758 400 758 560 C 758 740 650 832 512 832 C 374 832 266 740 266 560 C 266 400 324 268 512 268 Z" fill="url(#body)"/>
-  <path d="M 512 268 C 700 268 758 400 758 560 C 758 740 650 832 512 832 C 374 832 266 740 266 560 C 266 400 324 268 512 268 Z" fill="url(#shine)"/>
-  <!-- belly with feathers -->
-  <ellipse cx="512" cy="662" rx="168" ry="148" fill="#FFEDD5"/>
-  <path d="M 440 640 q 20 18 40 0 M 500 680 q 20 18 40 0 M 560 640 q 20 18 40 0 M 470 730 q 20 18 40 0 M 530 730 q 20 18 40 0" fill="none" stroke="#FDBA74" stroke-width="11" stroke-linecap="round"/>
-  <!-- eyes -->
-  <circle cx="420" cy="458" r="102" fill="#FFFFFF" stroke="#7C2D12" stroke-width="14"/>
-  <circle cx="604" cy="458" r="102" fill="#FFFFFF" stroke="#7C2D12" stroke-width="14"/>
-  <circle cx="434" cy="468" r="46" fill="#1C1917"/>
-  <circle cx="618" cy="468" r="46" fill="#1C1917"/>
-  <circle cx="450" cy="448" r="15" fill="#FFFFFF"/>
-  <circle cx="634" cy="448" r="15" fill="#FFFFFF"/>
-  <!-- beak -->
-  <path d="M 486 548 L 538 548 L 512 594 Z" fill="#F59E0B" stroke="#7C2D12" stroke-width="8" stroke-linejoin="round"/>
-  <!-- feet -->
-  <path d="M 445 826 l -18 30 M 472 828 l 0 34 M 552 828 l 0 34 M 579 826 l 18 30" stroke="#B45309" stroke-width="15" stroke-linecap="round"/>
+  <!-- Kairos owl, pixel style: it quietly watches what you do.
+     Grid (E/X dark orange, B orange, O eye white, D pupil, K beak, L belly, F feet):
+     EE........EE
+     EEBBBBBBBBEE
+     BBBBBBBBBBBB
+     BOOOBBBBOOOB
+     BODOBBBBODOB
+     BOOOBBBBOOOB
+     XBBBBKKBBBBX
+     XBBBBBBBBBBX
+     XBBLLLLLLBBX
+     XBBLLLLLLBBX
+     XBBBBBBBBBBX
+     .BBBBBBBBBB.
+     ...F....F...
+  -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#F7F1EA"/>
+  <path fill="#C2410C" d="M224 208h48v48h-48zM272 208h48v48h-48zM704 208h48v48h-48zM752 208h48v48h-48zM224 256h48v48h-48zM272 256h48v48h-48zM704 256h48v48h-48zM752 256h48v48h-48zM224 496h48v48h-48zM752 496h48v48h-48zM224 544h48v48h-48zM752 544h48v48h-48zM224 592h48v48h-48zM752 592h48v48h-48zM224 640h48v48h-48zM752 640h48v48h-48zM224 688h48v48h-48zM752 688h48v48h-48z"/>
+  <path fill="#EA6A2A" d="M320 256h48v48h-48zM368 256h48v48h-48zM416 256h48v48h-48zM464 256h48v48h-48zM512 256h48v48h-48zM560 256h48v48h-48zM608 256h48v48h-48zM656 256h48v48h-48zM224 304h48v48h-48zM272 304h48v48h-48zM320 304h48v48h-48zM368 304h48v48h-48zM416 304h48v48h-48zM464 304h48v48h-48zM512 304h48v48h-48zM560 304h48v48h-48zM608 304h48v48h-48zM656 304h48v48h-48zM704 304h48v48h-48zM752 304h48v48h-48zM224 352h48v48h-48zM416 352h48v48h-48zM464 352h48v48h-48zM512 352h48v48h-48zM560 352h48v48h-48zM752 352h48v48h-48zM224 400h48v48h-48zM416 400h48v48h-48zM464 400h48v48h-48zM512 400h48v48h-48zM560 400h48v48h-48zM752 400h48v48h-48zM224 448h48v48h-48zM416 448h48v48h-48zM464 448h48v48h-48zM512 448h48v48h-48zM560 448h48v48h-48zM752 448h48v48h-48zM272 496h48v48h-48zM320 496h48v48h-48zM368 496h48v48h-48zM416 496h48v48h-48zM560 496h48v48h-48zM608 496h48v48h-48zM656 496h48v48h-48zM704 496h48v48h-48zM272 544h48v48h-48zM320 544h48v48h-48zM368 544h48v48h-48zM416 544h48v48h-48zM464 544h48v48h-48zM512 544h48v48h-48zM560 544h48v48h-48zM608 544h48v48h-48zM656 544h48v48h-48zM704 544h48v48h-48zM272 592h48v48h-48zM320 592h48v48h-48zM656 592h48v48h-48zM704 592h48v48h-48zM272 640h48v48h-48zM320 640h48v48h-48zM656 640h48v48h-48zM704 640h48v48h-48zM272 688h48v48h-48zM320 688h48v48h-48zM368 688h48v48h-48zM416 688h48v48h-48zM464 688h48v48h-48zM512 688h48v48h-48zM560 688h48v48h-48zM608 688h48v48h-48zM656 688h48v48h-48zM704 688h48v48h-48zM272 736h48v48h-48zM320 736h48v48h-48zM368 736h48v48h-48zM416 736h48v48h-48zM464 736h48v48h-48zM512 736h48v48h-48zM560 736h48v48h-48zM608 736h48v48h-48zM656 736h48v48h-48zM704 736h48v48h-48z"/>
+  <path fill="#FFFFFF" d="M272 352h48v48h-48zM320 352h48v48h-48zM368 352h48v48h-48zM608 352h48v48h-48zM656 352h48v48h-48zM704 352h48v48h-48zM272 400h48v48h-48zM368 400h48v48h-48zM608 400h48v48h-48zM704 400h48v48h-48zM272 448h48v48h-48zM320 448h48v48h-48zM368 448h48v48h-48zM608 448h48v48h-48zM656 448h48v48h-48zM704 448h48v48h-48z"/>
+  <path fill="#2A1A12" d="M320 400h48v48h-48zM656 400h48v48h-48z"/>
+  <path fill="#F5A524" d="M464 496h48v48h-48zM512 496h48v48h-48z"/>
+  <path fill="#F7C7A3" d="M368 592h48v48h-48zM416 592h48v48h-48zM464 592h48v48h-48zM512 592h48v48h-48zM560 592h48v48h-48zM608 592h48v48h-48zM368 640h48v48h-48zM416 640h48v48h-48zM464 640h48v48h-48zM512 640h48v48h-48zM560 640h48v48h-48zM608 640h48v48h-48z"/>
+  <path fill="#B45309" d="M368 784h48v48h-48zM608 784h48v48h-48z"/>
 </svg>

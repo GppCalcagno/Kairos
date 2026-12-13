@@ -1,7 +1,7 @@
 /* Kairos look: professional and precise (Linear/Raycast), but light, airy and friendly.
-   Warm neutrals + one orange accent. */
+   Warm neutrals + one orange accent. Follows the system appearance (light/dark). */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --bg: #fafaf9;
   --panel: #ffffff;
   --line: #ece9e6;
@@ -12,12 +12,31 @@
   --amber: #f59e0b;
   --radius: 12px;
   --shadow: 0 1px 2px rgba(28, 25, 23, 0.04), 0 4px 16px rgba(28, 25, 23, 0.04);
+  --amber-soft: #fef3c7;
+  --warn-bg: #fffbeb;
+  --warn-line: #fde68a;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161412;
+    --panel: #1f1c19;
+    --line: #2f2a26;
+    --text: #f5f3f1;
+    --muted: #a8a29e;
+    --accent: #fb8a3c;
+    --accent-soft: #3b2416;
+    --amber: #fbbf24;
+    --amber-soft: #3a2c0f;
+    --warn-bg: #2a2110;
+    --warn-line: #5c4813;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
 }
 body { margin: 0; }
 main { max-width: 1100px; margin: 0 auto; padding: 24px 28px 48px; }
@@ -39,11 +58,11 @@ button:disabled { opacity: 0.35; cursor: default; }
 .status-text span { color: var(--muted); }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
 .dot.active { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
-.dot.idle, .dot.locked { background: var(--amber); box-shadow: 0 0 0 4px #fef3c7; }
+.dot.idle, .dot.locked { background: var(--amber); box-shadow: 0 0 0 4px var(--amber-soft); }
 .badge { background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
 
 .warning {
-  background: #fffbeb; border: 1px solid #fde68a; border-radius: var(--radius);
+  background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: var(--radius);
   padding: 10px 18px 14px; margin-top: 14px;
 }
 .warning button { background: var(--accent); color: #fff; border-color: var(--accent); }

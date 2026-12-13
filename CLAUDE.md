@@ -286,9 +286,9 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT 
 GitHub Actions with `tauri-apps/tauri-action`, matrix `macos-latest` + `windows-latest`. Each `v*` tag produces `.dmg`/`.app` and the Windows installer + portable zip.
 
 ### Branding
-- Name **Kairos**. Mascot/icon: a friendly **orange owl** (it quietly watches what you do).
-- **Style**: professional and precise like Linear/Raycast, but **light, airy and not too serious**. Light theme, warm neutrals (`#FAFAF9` background, white panels, `#1C1917` text), one **orange** accent (`#F97316`) and amber (`#F59E0B`) for paused states. Rounded corners (12px), thin borders, very soft shadows. Tokens in `src/styles.css`.
-- Icon sources in `assets/` (`icon.svg`, `tray.svg`). Regenerate with `npx tauri icon assets/icon.svg` (then delete `src-tauri/icons/android` and `ios`); the tray icon is the 64×64 output of `assets/tray.svg` (owl silhouette with cut-out eyes, macOS template).
+- Name **Kairos**. Mascot/icon: a sober **pixel-art orange owl** in flat colors (it quietly watches what you do). Not cartoonish: no gradients, blush or effects.
+- **Style**: professional and precise like Linear/Raycast, but **light, airy and not too serious**. **Follows the system appearance** (light/dark via `prefers-color-scheme`). Light theme: warm neutrals (`#FAFAF9` background, white panels, `#1C1917` text), one **orange** accent (`#F97316`) and amber (`#F59E0B`) for paused states. Rounded corners (12px), thin borders, very soft shadows. Tokens in `src/styles.css`.
+- Icon sources in `assets/` (`icon.svg`, `tray.svg`). Regenerate with `npx tauri icon assets/icon.svg` (then delete `src-tauri/icons/android` and `ios`); the tray icon is the 64×64 output of `assets/tray.svg` (black pixel owl with transparent eyes, macOS template, with a deliberate transparent margin so it is not oversized in the menu bar). Pixel shapes are drawn as one `<path>` per color to avoid anti-aliasing seams.
 
 ---
 
