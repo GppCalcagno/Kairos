@@ -1,8 +1,8 @@
-# Free GitHub plan: Actions minutes are limited and macOS minutes cost ~10x,
-# Windows ~2x. So:
-# - pushes to main run tests on Windows only (macOS is tested locally before pushing);
-# - docs/icon-only changes don't trigger CI; a newer push cancels the older run;
-# - tags v* build the macOS and Windows apps into a draft GitHub release.
+# Free GitHub plan: Actions minutes are limited (macOS ~10x, Windows ~2x), so the
+# user decides when to push. On each push to main:
+# - tests + clippy on macOS and Windows;
+# - docs/icon-only changes don't trigger CI; a newer push cancels the older run.
+# Tags v* build the macOS and Windows apps into a draft GitHub release.
 name: build
 
 on:
@@ -19,7 +19,11 @@ concurrency:
 jobs:
   test:
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -341,8 +341,8 @@ tg_tracker/                  # repo folder (name chosen by the user)
 - Run in development: `npm run tauri dev`. Rust tests: `cd src-tauri && cargo test`.
 
 ### CI (GitHub Actions) — free plan, minutes are scarce
-- The user has the **free GitHub plan**: Actions minutes are limited, macOS minutes cost ~10x and Windows ~2x. **Don't push every commit**: commit locally as often as useful, **push only at milestones** (end of a step, or when Windows needs checking). Never push several times in a row.
-- Push to `main`: `cargo test` + `cargo clippy` on **Windows only** (macOS is covered by running `cargo test` locally before pushing). Docs/icon-only changes (`**.md`, `assets/**`) don't trigger CI; a newer push cancels an older running one. Manual run: `gh workflow run build`.
+- The user has the **free GitHub plan**: Actions minutes are limited, macOS minutes cost ~10x and Windows ~2x. **Never push on your own: push only when the user says so.** Until then work locally: commit as often as useful, run `cargo test` locally.
+- Push to `main`: `cargo test` + `cargo clippy` on **macOS and Windows**. Docs/icon-only changes (`**.md`, `assets/**`) don't trigger CI; a newer push cancels an older running one. Manual run: `gh workflow run build`.
 - `v*` tag: `tauri-action` builds the macOS and Windows apps into a draft release; the Windows portable zip is uploaded as an artifact. Tags only for real releases.
 - **No** local cross-compilation to Windows: experimental and fragile with Tauri. That's what CI is for.
 
