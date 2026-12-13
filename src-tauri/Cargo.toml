@@ -2,7 +2,8 @@
 name = "kairos"
 version = "0.1.0"
 description = "Kairos: personal automatic time tracker"
-authors = []
+authors = ["Giuseppe Calcagno"]
+license = "MIT"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

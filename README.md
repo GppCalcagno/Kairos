@@ -6,6 +6,7 @@
 ![SQLite](https://img.shields.io/badge/SQLite-local-003B57?style=flat&logo=sqlite&logoColor=white)
 ![Platforms](https://img.shields.io/badge/macOS_|_Windows-desktop-555555?style=flat&logo=apple&logoColor=white)
 ![Claude Code](https://img.shields.io/badge/Built_with-Claude_Code-D97757?style=flat&logo=claude&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-yellow?style=flat)
 
 For years I tracked my time with [Toggl Track](https://toggl.com/track/). The part I used most was the desktop app's *timeline*: it quietly records which app or website is in front of you, so at the end of the day you can see what you actually did and turn it into time entries.
 
@@ -33,6 +34,7 @@ The problem: I still had to start and stop timers, and the timeline was a side f
 - [🗺️ Roadmap](#️-roadmap)
 - [📝 Notes and Known Limitations](#-notes-and-known-limitations)
 - [🤝 Contributing](#-contributing)
+- [📄 License](#-license)
 
 ---
 
@@ -154,3 +156,9 @@ On macOS in development, grant *Screen Recording* and *Automation* to the termin
 ## 🤝 Contributing
 
 Kairos is a personal project, built with [Claude Code](https://claude.com/claude-code). Issues and ideas are welcome: open an [issue](https://github.com/GppCalcagno/Kairos/issues).
+
+---
+
+## 📄 License
+
+[MIT](LICENSE) © Giuseppe Calcagno
