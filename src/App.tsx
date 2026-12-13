@@ -6,6 +6,7 @@ import { Timeline } from "./views/Timeline";
 import { RawEvents } from "./views/RawEvents";
 import { Projects } from "./views/Projects";
 import { Dashboard } from "./views/Dashboard";
+import { Settings } from "./views/Settings";
 import "./styles.css";
 
 const STATE_LABEL: Record<TrackerState, string> = {
@@ -16,7 +17,7 @@ const STATE_LABEL: Record<TrackerState, string> = {
   no_window: "No active window",
 };
 
-type Tab = "timeline" | "dashboard" | "projects" | "raw";
+type Tab = "timeline" | "dashboard" | "projects" | "settings" | "raw";
 
 export default function App() {
   const [status, setStatus] = useState<StatusReply | null>(null);
@@ -56,6 +57,9 @@ export default function App() {
           <button className={tab === "projects" ? "on" : ""} onClick={() => setTab("projects")}>
             Projects
           </button>
+          <button className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>
+            Settings
+          </button>
           <button className={tab === "raw" ? "on" : ""} onClick={() => setTab("raw")}>
             Raw events
           </button>
@@ -94,7 +98,7 @@ export default function App() {
       </div>
       )}
 
-      <main className={`content ${tab === "projects" || tab === "dashboard" ? "padded" : ""}`}>
+      <main className={`content ${tab === "timeline" || tab === "raw" ? "" : "padded"}`}>
         {tab === "timeline" && <Timeline day={day} />}
         {tab === "dashboard" && (
           <Dashboard
@@ -105,6 +109,7 @@ export default function App() {
           />
         )}
         {tab === "projects" && <Projects />}
+        {tab === "settings" && <Settings dataDir={status?.data_dir} />}
         {tab === "raw" && <RawEvents day={day} />}
       </main>
     </div>

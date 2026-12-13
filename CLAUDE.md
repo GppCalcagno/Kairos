@@ -63,7 +63,7 @@ Out of scope: automatic categorization, analysis/insights inside the app, Toggl 
 | Domain from URL | `psl` crate (Public Suffix List) | `old.reddit.com` / `www.reddit.com` → `reddit.com`, `support.industry.siemens.com` → `siemens.com`. |
 | Idle | `user-idle` | Seconds since last input. |
 | Screen lock and sleep | checked on every poll (see §9) | Otherwise time with a locked screen would be counted. |
-| Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. |
+| Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. Start at login is on by default in installed builds (toggle in Settings); the login item passes `--hidden`, so Kairos starts silently in the menu bar / tray. The window is created hidden (`tauri.conf.json`) and shown at normal launches. |
 | Google token | `keyring` | macOS Keychain / Windows Credential Manager. |
 | Charts | plain HTML/CSS (no chart library) | Only bars and lists are needed; CSS keeps them light and fully styled. Follow the data-viz rules: validated palette, thin marks, 2px gaps in stacks, 4px rounded ends, recessive grid, hover tooltips, a name next to every color. |
 | Tests | `cargo test` (core), `vitest` (UI) | |
@@ -328,7 +328,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 4. **Dashboard** with period selector. ← **done**
 5. **Import/export**.
 6. **Google Drive sync**.
-7. **Polish**: notification when back from idle, settings (autostart, idle limits).
+7. **Polish**: notification when back from idle, more settings (idle limits, session gap). *(Settings tab with "Start at login" already done.)*
 
 ---
 
@@ -348,6 +348,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 ### CI (GitHub Actions) — free plan, minutes are scarce
 - The user has the **free GitHub plan**: Actions minutes are limited, macOS minutes cost ~10x and Windows ~2x. **Never push on your own: push only when the user says so.** Until then work locally: commit as often as useful, run `cargo test` locally.
 - Push to `main`: `cargo test` + `cargo clippy` on **macOS and Windows**. Docs/icon-only changes (`**.md`, `assets/**`) don't trigger CI; a newer push cancels an older running one. Manual run: `gh workflow run build`.
+- **Manual run** (GitHub → Actions → build → "Run workflow", or `gh workflow run build`): job `windows-app` builds the **Windows app to download** from the run's *Artifacts* (`kairos-windows`: NSIS installer `Kairos_x.y.z_x64-setup.exe` + `kairos-portable-windows.zip`), kept 30 days. Tests don't run on manual runs.
 - `v*` tag: `tauri-action` builds the macOS and Windows apps into a draft release; the Windows portable zip is uploaded as an artifact. Tags only for real releases.
 - **No** local cross-compilation to Windows: experimental and fragile with Tauri. That's what CI is for.
 

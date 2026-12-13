@@ -2,6 +2,8 @@
 # user decides when to push. On each push to main:
 # - tests + clippy on macOS and Windows;
 # - docs/icon-only changes don't trigger CI; a newer push cancels the older run.
+# Manual run ("Run workflow" on GitHub, or `gh workflow run build`): builds the
+# Windows app to download (installer + portable zip) from the run's Artifacts.
 # Tags v* build the macOS and Windows apps into a draft GitHub release.
 name: build
 
@@ -18,7 +20,7 @@ concurrency:
 
 jobs:
   test:
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v') }}
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +46,37 @@ jobs:
       - name: Clippy
         working-directory: src-tauri
         run: cargo clippy --all-targets
+
+  windows-app:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build app and installer
+        run: npm run tauri build -- --bundles nsis
+      - name: Portable zip (Kairos.exe + portable.txt, data kept next to the exe)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item src-tauri/target/release/kairos.exe portable/Kairos.exe
+          New-Item -ItemType File portable/portable.txt | Out-Null
+          Compress-Archive -Path portable/* -DestinationPath kairos-portable-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kairos-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            kairos-portable-windows.zip
+          retention-days: 30
 
   release:
     # No `needs: test`: test is skipped on tags, and building the release already compiles everything.

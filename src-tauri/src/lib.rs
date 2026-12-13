@@ -174,19 +174,47 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// Passed by the login item: start without showing the window.
+const HIDDEN_ARG: &str = "--hidden";
+
+#[derive(Serialize)]
+struct AutostartReply {
+    /// False in development builds (the login item would point to the dev binary).
+    available: bool,
+    enabled: bool,
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> AutostartReply {
+    AutostartReply {
+        available: !cfg!(debug_assertions),
+        enabled: app.autolaunch().is_enabled().unwrap_or(false),
+    }
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        return Err("Start at login is only available in the installed app.".into());
+    }
+    let launcher = app.autolaunch();
+    if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         // Must be first: a second copy of the app would track everything twice.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)))
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        // Started at login with HIDDEN_ARG: tracking starts silently in the menu bar / tray.
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![HIDDEN_ARG])))
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = data_dir(app.handle());
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("kairos.db"))?;
 
-            // Start at login by default in release builds (can be turned off later in Settings).
+            // Start at login by default in release builds (can be turned off in Settings).
             if !cfg!(debug_assertions) && db::get_setting(&conn, "autostart_initialized")?.is_none() {
                 let _ = app.autolaunch().enable();
                 db::set_setting(&conn, "autostart_initialized", "1")?;
@@ -221,6 +249,12 @@ pub fn run() {
                     _ => {}
                 })
                 .build(app)?;
+
+            // The window starts hidden (tauri.conf.json) to avoid a flash at login;
+            // show it unless we were started by the login item.
+            if !std::env::args().any(|a| a == HIDDEN_ARG) {
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -232,6 +266,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
+            get_autostart,
+            set_autostart,
             get_events,
             get_sessions,
             get_summary,

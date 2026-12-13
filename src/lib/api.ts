@@ -96,6 +96,8 @@ export type Dashboard = {
   summary: Summary;
 };
 
+export type AutostartReply = { available: boolean; enabled: boolean };
+
 export const api = {
   status: () => invoke<StatusReply>("get_status"),
   events: (fromMs: number, toMs: number) => invoke<EventRow[]>("get_events", { fromMs, toMs }),
@@ -115,5 +117,7 @@ export const api = {
   deleteLabel: (id: string) => invoke<void>("delete_label", { id }),
   /** `bounds`: local midnights, N days → N+1 values. */
   dashboard: (bounds: number[]) => invoke<Dashboard>("get_dashboard", { bounds }),
+  getAutostart: () => invoke<AutostartReply>("get_autostart"),
+  setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   requestScreenRecording: () => invoke<boolean>("request_screen_recording"),
 };
