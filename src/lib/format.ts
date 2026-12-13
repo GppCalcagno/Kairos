@@ -50,3 +50,37 @@ export function fmtClockSeconds(ms: number): string {
 export function fmtDay(d: Date): string {
   return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
+
+/** "Mon 14". */
+export function fmtShortDay(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" });
+}
+
+/** "14 Dec". */
+export function fmtDate(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** "2026-12-14" (for <input type="date">), local time. */
+export function toDateInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Local midnight of a "2026-12-14" date input. */
+export function fromDateInput(v: string): Date {
+  const [y, m, d] = v.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** Local midnights from `first` to the day after `last` (N days → N+1 bounds). */
+export function dayBounds(first: Date, last: Date): number[] {
+  const out: number[] = [];
+  let d = startOfDay(first);
+  const end = nextDay(last).getTime();
+  while (d.getTime() <= end) {
+    out.push(d.getTime());
+    d = nextDay(d);
+  }
+  return out;
+}

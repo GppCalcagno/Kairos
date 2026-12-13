@@ -6,7 +6,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 
 **Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
 
-> Status: **steps 1–3 implemented on macOS** (tracker, timeline + session summary, labels + projects + manual activities); tracker still being validated. Windows code is written but not yet tested on a real machine.
+> Status: **steps 1–4 implemented on macOS** (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows code is written but not yet tested on a real machine.
 
 ---
 
@@ -65,7 +65,7 @@ Out of scope: automatic categorization, analysis/insights inside the app, Toggl 
 | Screen lock and sleep | checked on every poll (see §9) | Otherwise time with a locked screen would be counted. |
 | Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. |
 | Google token | `keyring` | macOS Keychain / Windows Credential Manager. |
-| Charts | `recharts` | |
+| Charts | plain HTML/CSS (no chart library) | Only bars and lists are needed; CSS keeps them light and fully styled. Follow the data-viz rules: validated palette, thin marks, 2px gaps in stacks, 4px rounded ends, recessive grid, hover tooltips, a name next to every color. |
 | Tests | `cargo test` (core), `vitest` (UI) | |
 
 **Why not Electron:** its only advantage was having everything in TypeScript, i.e. readable. Since the code isn't read, Tauri wins on size, RAM and native API access.
@@ -190,14 +190,14 @@ My Drive/Kairos/
 
 Shows **what happened** in the chosen period, with no analysis or advice.
 
-**Period selector:** Today · Last week · Last month · Custom (from/to).
+**Period selector:** Today · Last 7 days · Last 30 days · Custom (from/to). Rolling periods ending today. Day boundaries are local midnights computed by the UI and passed to `get_dashboard` (`dashboard.rs`, tested).
 
 **Content:**
-- **Total active time** and **time covered by labels** (e.g. "32h active, 27h labeled");
+- Three tiles: **active time**, **labeled time** (with % of active time covered) and **unlabeled time**;
 - **Time per project**, from labels;
-- **Time per day**: bars stacked by project, plus unlabeled time;
+- **Time per day** (periods of 2+ days): bars stacked by project (largest at the bottom), unlabeled time in neutral gray on top, legend below, tooltip with the breakdown on hover;
 - **Apps, sites and VS Code projects**: the hierarchical summary of §4 over the whole period;
-- device filter (all, Mac, Windows).
+- device filter (all, Mac, Windows): **after sync** (step 6), when there is more than one device.
 
 Real analysis (trends, comparisons, conclusions) happens **outside the app** via export or, later, `/life-recap`.
 
@@ -288,6 +288,7 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT 
 GitHub Actions with `tauri-apps/tauri-action`, matrix `macos-latest` + `windows-latest`. Each `v*` tag produces `.dmg`/`.app` and the Windows installer + portable zip.
 
 ### Branding
+- **Project colors**: the validated 8-color categorical palette in `db.rs` `PROJECT_COLORS` (light steps stored in the DB); `src/lib/colors.ts` shows each with its own dark step in dark mode. Validated with the dataviz skill's `validate_palette.js` on the Kairos surfaces (`#ffffff` light, `#1f1c19` dark): all checks pass; light-mode contrast is below 3:1 for some hues, so a name is always shown next to a color. Migration 2 moved old project colors to the nearest palette hue.
 - Name **Kairos**. Mascot/icon: a sober **pixel-art orange owl** in flat colors (it quietly watches what you do). Not cartoonish: no gradients, blush or effects.
 - **Style**: professional and precise like Linear/Raycast, but **light, airy and not too serious**. **Follows the system appearance** (light/dark via `prefers-color-scheme`). Light theme: warm neutrals (`#FAFAF9` background, white panels, `#1C1917` text), one **orange** accent (`#F97316`) and amber (`#F59E0B`) for paused states. Rounded corners (12px), thin borders, very soft shadows. Tokens in `src/styles.css`.
 - Icon sources in `assets/` (`icon.svg`, `tray.svg`). Regenerate with `npx tauri icon assets/icon.svg` (then delete `src-tauri/icons/android` and `ios`); the tray icon is the 64×64 output of `assets/tray.svg` (black pixel owl with transparent eyes, macOS template, with a deliberate transparent margin so it is not oversized in the menu bar). Pixel shapes are drawn as one `<path>` per color to avoid anti-aliasing seams.
@@ -311,6 +312,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 │       ├── db.rs            # schema, migrations, raw queries (events, projects, labels)
 │       ├── labels.rs        # label rules: one per moment, project required, open labels (tested)
 │       ├── summary.rs       # sessions + hierarchical summary (§4), tested
+│       ├── dashboard.rs     # per-day / per-project numbers for a period (§6), tested
 │       ├── sync/            # drive.rs (API + OAuth), merge.rs                       [step 6]
 │       └── io/              # export.rs, import.rs                                   [step 5]
 └── .github/workflows/build.yml
@@ -323,7 +325,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
 2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline in 15-minute steps to summarize any range; the panel shows the whole day when nothing is selected; an "8–19" toggle, on by default and remembered, fits work hours to the window, with a note when there is activity outside them)
 3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (the only place to create/edit projects), manual activities. Raw events tab kept to inspect what is saved. ← **done**
-4. **Dashboard** with period selector.
+4. **Dashboard** with period selector. ← **done**
 5. **Import/export**.
 6. **Google Drive sync**.
 7. **Polish**: notification when back from idle, settings (autostart, idle limits).

@@ -1,6 +1,7 @@
 // Editable project list: name, color, archive, delete (only when unused).
 import { useCallback, useEffect, useState } from "react";
 import { api, type Project } from "../lib/api";
+import { useProjectTone } from "../lib/colors";
 
 export function Projects() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -80,6 +81,7 @@ function ProjectRow({
 }) {
   const [name, setName] = useState(p.name);
   const [picking, setPicking] = useState(false);
+  const tone = useProjectTone();
   useEffect(() => setName(p.name), [p.name]);
 
   const saveName = () => {
@@ -90,14 +92,14 @@ function ProjectRow({
   return (
     <div className={`project-row ${p.archived ? "archived" : ""}`}>
       <div className="color-cell">
-        <button className="swatch-btn" style={{ background: p.color }} onClick={() => setPicking(!picking)} title="Change color" />
+        <button className="swatch-btn" style={{ background: tone(p.color) }} onClick={() => setPicking(!picking)} title="Change color" />
         {picking && (
           <div className="palette" onMouseLeave={() => setPicking(false)}>
             {colors.map((c) => (
               <button
                 key={c}
-                className={`swatch-btn ${c === p.color ? "on" : ""}`}
-                style={{ background: c }}
+                className={`swatch-btn ${c.toLowerCase() === p.color.toLowerCase() ? "on" : ""}`}
+                style={{ background: tone(c) }}
                 onClick={() => {
                   setPicking(false);
                   run(() => api.updateProject(p.id, p.name, c));

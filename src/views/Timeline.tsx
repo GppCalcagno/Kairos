@@ -3,6 +3,7 @@
 // ranges are labeled. Click a session or drag a range to see what you did and label it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Label, type Project, type Session, type Summary } from "../lib/api";
+import { useProjectTone } from "../lib/colors";
 import { SummaryPanel } from "../components/SummaryPanel";
 import { LabelEditor, type LabelTarget } from "../components/LabelEditor";
 import { AddActivity } from "../components/AddActivity";
@@ -191,7 +192,8 @@ export function Timeline({ day }: { day: Date }) {
   };
 
   const projectById = new Map(projects.map((p) => [p.id, p]));
-  const colorOf = (l: Label) => projectById.get(l.project_id ?? "")?.color ?? "var(--faint)";
+  const tone = useProjectTone();
+  const colorOf = (l: Label) => tone(projectById.get(l.project_id ?? "")?.color);
   const labelText = (l: Label) => [projectById.get(l.project_id ?? "")?.name, l.description].filter(Boolean).join(" · ");
 
   // Manual activities (and labels on ranges without activity) are drawn as their own blocks.

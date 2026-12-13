@@ -2,6 +2,7 @@
 // only cover the free (unlabeled) part of the target. Every label has one project.
 import { useEffect, useState } from "react";
 import { api, type Label, type LabelSource, type Project } from "../lib/api";
+import { useProjectTone } from "../lib/colors";
 import { MINUTE_MS, fmtClock } from "../lib/format";
 
 export type LabelTarget = {
@@ -47,6 +48,7 @@ export function LabelEditor({ target, labels, projects, onChanged }: Props) {
   useEffect(() => setEditing(labels.length ? null : "new"), [target.from, target.to, labels.length]);
 
   const byId = new Map(projects.map((p) => [p.id, p]));
+  const tone = useProjectTone();
   const partial = !!gap && (gap.from !== target.from || gap.to !== target.to);
 
   return (
@@ -67,7 +69,7 @@ export function LabelEditor({ target, labels, projects, onChanged }: Props) {
           />
         ) : (
           <div key={l.id} className="label-item">
-            <span className="swatch" style={{ background: byId.get(l.project_id ?? "")?.color ?? "var(--faint)" }} />
+            <span className="swatch" style={{ background: tone(byId.get(l.project_id ?? "")?.color) }} />
             <div className="label-text">
               <div className="label-main">
                 {[byId.get(l.project_id ?? "")?.name, l.description].filter(Boolean).join(" · ")}
@@ -209,6 +211,7 @@ function ProjectPicker({
   // Archived projects are hidden, except the one already chosen (editing an old label).
   const options = projects.filter((p) => !p.archived || p.id === value);
   const current = projects.find((p) => p.id === value);
+  const tone = useProjectTone();
 
   if (options.length === 0) {
     return <p className="hint">No projects yet: create them in the Projects tab.</p>;
@@ -216,7 +219,7 @@ function ProjectPicker({
 
   return (
     <div className="project-picker">
-      <span className="swatch" style={{ background: current?.color ?? "var(--line)" }} />
+      <span className="swatch" style={{ background: current ? tone(current.color) : "var(--line)" }} />
       <select className="input" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
         <option value="" disabled>
           Choose a project…

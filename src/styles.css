@@ -16,6 +16,7 @@
   --amber-soft: #fef3c7;
   --warn-bg: #fffbeb;
   --warn-line: #fde68a;
+  --unlabeled: #d6d3d1;
   --radius: 12px;
   --shadow: 0 1px 2px rgba(28, 25, 23, 0.04), 0 4px 16px rgba(28, 25, 23, 0.04);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
@@ -41,6 +42,7 @@
     --amber-soft: #3a2c0f;
     --warn-bg: #2a2110;
     --warn-line: #5c4813;
+    --unlabeled: #57534e;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   }
 }
@@ -249,3 +251,57 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .name-input:hover { border-color: var(--line); }
 .usage { color: var(--muted); font-size: 12px; min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 button.link:disabled { opacity: 0.35; }
+
+/* ---------- Dashboard ---------- */
+.dashboard { height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding-bottom: 8px; }
+.period-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.period-bar .tabs { background: var(--panel); }
+.custom-range { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.custom-range .input { width: auto; padding: 4px 8px; }
+.period-label { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.tile, .card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.tile { padding: 14px 18px; }
+.tile-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.tile-value { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.tile-note { font-size: 12px; color: var(--muted); }
+.card { padding: 4px 18px 16px; }
+.dash-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+
+.project-bars { display: flex; flex-direction: column; gap: 10px; }
+.pbar { display: grid; grid-template-columns: 10px 1fr auto 40px; column-gap: 10px; row-gap: 5px; align-items: center; }
+.pbar-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pbar-value { font-variant-numeric: tabular-nums; }
+.pbar-share { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.pbar-track { grid-column: 2 / -1; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.pbar-track span { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+
+.daychart-plot { position: relative; height: 220px; margin: 8px 0 26px 44px; }
+.daychart-grid { position: absolute; inset: 0; }
+.gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line-soft); }
+.gridline span { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); font-size: 11px; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.daychart-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 4px; }
+.daycol { position: relative; flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: default; }
+.daycol.hover { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: 6px; }
+.stack {
+  width: min(70%, 28px); display: flex; flex-direction: column-reverse; gap: 2px;
+  border-radius: 4px 4px 0 0; overflow: hidden;
+}
+.stack span { display: block; min-height: 2px; }
+.daylabel { position: absolute; top: calc(100% + 6px); font-size: 11px; color: var(--faint); white-space: nowrap; }
+.tooltip {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
+  min-width: 180px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); font-size: 12px; pointer-events: none;
+}
+.tooltip.from-left { left: 0; transform: none; }
+.tooltip.from-right { left: auto; right: 0; transform: none; }
+.tooltip-title { font-weight: 600; margin-bottom: 4px; }
+.tooltip-row { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 1px 0; }
+.tooltip-row span:last-child { font-variant-numeric: tabular-nums; color: var(--muted); }
+.tooltip-row.muted { color: var(--muted); display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }

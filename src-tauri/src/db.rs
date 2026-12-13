@@ -39,6 +39,14 @@ CREATE TABLE time_entries (
 CREATE INDEX idx_entries_start ON time_entries(start_ms);
 
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER NOT NULL);
+"#,
+// 2: move project colors to the validated palette (nearest hue).
+r#"
+UPDATE projects SET color = CASE upper(color)
+  WHEN '#3B82F6' THEN '#257de0' WHEN '#10B981' THEN '#00b894' WHEN '#A855F7' THEN '#6a4ce2'
+  WHEN '#EF4444' THEN '#ec4647' WHEN '#EAB308' THEN '#f2a600' WHEN '#06B6D4' THEN '#00b894'
+  WHEN '#EC4899' THEN '#ee7fac' WHEN '#84CC16' THEN '#008a17' WHEN '#6366F1' THEN '#6a4ce2'
+  WHEN '#F97316' THEN '#f47230' ELSE color END;
 "#];
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -158,9 +166,10 @@ pub fn events_between(conn: &Connection, from_ms: i64, to_ms: i64) -> rusqlite::
 // A project is just a name and a color (the `category` column is unused).
 
 /// Colors given to new projects in turn, also offered in the Projects tab.
+/// Validated categorical palette (light-theme steps; the UI swaps in the dark steps
+/// in dark mode). The order keeps neighbours distinguishable with color blindness.
 pub const PROJECT_COLORS: &[&str] = &[
-    "#3B82F6", "#10B981", "#A855F7", "#EF4444", "#EAB308", "#06B6D4", "#EC4899", "#84CC16", "#6366F1",
-    "#F97316",
+    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647",
 ];
 
 #[derive(Debug, Serialize, Clone, PartialEq)]
@@ -395,6 +404,21 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c).unwrap();
         c
+    }
+
+    #[test]
+    fn old_project_colors_move_to_the_new_palette() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(MIGRATIONS[0]).unwrap();
+        c.pragma_update(None, "user_version", 1).unwrap();
+        c.execute("INSERT INTO projects (id, name, color, updated_at) VALUES ('a', 'A', '#3B82F6', 0), ('b', 'B', '#123456', 0)", [])
+            .unwrap();
+        migrate(&c).unwrap();
+        let colors: Vec<String> = c
+            .prepare("SELECT color FROM projects ORDER BY id").unwrap()
+            .query_map([], |r| r.get(0)).unwrap()
+            .collect::<Result<_, _>>().unwrap();
+        assert_eq!(colors, vec!["#257de0", "#123456"]); // unknown colors untouched
     }
 
     #[test]

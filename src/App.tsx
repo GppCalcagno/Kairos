@@ -5,6 +5,7 @@ import { fmtClock, fmtDay, fmtDuration, isToday, nextDay, prevDay, startOfDay } 
 import { Timeline } from "./views/Timeline";
 import { RawEvents } from "./views/RawEvents";
 import { Projects } from "./views/Projects";
+import { Dashboard } from "./views/Dashboard";
 import "./styles.css";
 
 const STATE_LABEL: Record<TrackerState, string> = {
@@ -15,7 +16,7 @@ const STATE_LABEL: Record<TrackerState, string> = {
   no_window: "No active window",
 };
 
-type Tab = "timeline" | "projects" | "raw";
+type Tab = "timeline" | "dashboard" | "projects" | "raw";
 
 export default function App() {
   const [status, setStatus] = useState<StatusReply | null>(null);
@@ -49,6 +50,9 @@ export default function App() {
           <button className={tab === "timeline" ? "on" : ""} onClick={() => setTab("timeline")}>
             Timeline
           </button>
+          <button className={tab === "dashboard" ? "on" : ""} onClick={() => setTab("dashboard")}>
+            Dashboard
+          </button>
           <button className={tab === "projects" ? "on" : ""} onClick={() => setTab("projects")}>
             Projects
           </button>
@@ -77,7 +81,7 @@ export default function App() {
         </div>
       )}
 
-      {tab !== "projects" && (
+      {(tab === "timeline" || tab === "raw") && (
         <div className="toolbar">
         <button onClick={() => setDay(prevDay(day))} aria-label="Previous day">
           ‹
@@ -90,8 +94,11 @@ export default function App() {
       </div>
       )}
 
-      <main className={`content ${tab === "projects" ? "padded" : ""}`}>
-        {tab === "timeline" ? <Timeline day={day} /> : tab === "projects" ? <Projects /> : <RawEvents day={day} />}
+      <main className={`content ${tab === "projects" || tab === "dashboard" ? "padded" : ""}`}>
+        {tab === "timeline" && <Timeline day={day} />}
+        {tab === "dashboard" && <Dashboard />}
+        {tab === "projects" && <Projects />}
+        {tab === "raw" && <RawEvents day={day} />}
       </main>
     </div>
   );

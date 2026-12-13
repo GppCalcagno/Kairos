@@ -55,27 +55,34 @@ export function SummaryPanel({ label, summary, wholeRange, labeledMs, onClear, c
 
       {summary && summary.apps.length > 0 && <div className="section-title">What you did</div>}
       {summary && summary.apps.length > 0 ? (
-        <ul className="tree">
-          {summary.apps.map((app) => (
-            <li key={app.name}>
-              <Row item={app} total={summary.active_ms} strong />
-              {app.children.length > 0 && (
-                <ul>
-                  {app.children.map((c) => (
-                    <li key={c.name}>
-                      <Row item={c} total={summary.active_ms} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
+        <SummaryTree summary={summary} />
       ) : (
         <p className="empty">No activity recorded here.</p>
       )}
 
     </aside>
+  );
+}
+
+/** Apps, and under browsers/editors their sites/workspaces, with proportional bars. */
+export function SummaryTree({ summary }: { summary: Summary }) {
+  return (
+    <ul className="tree">
+      {summary.apps.map((app) => (
+        <li key={app.name}>
+          <Row item={app} total={summary.active_ms} strong />
+          {app.children.length > 0 && (
+            <ul>
+              {app.children.map((c) => (
+                <li key={c.name}>
+                  <Row item={c} total={summary.active_ms} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

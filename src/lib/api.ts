@@ -75,6 +75,27 @@ export type NewLabel = {
   source: LabelSource;
 };
 
+export type ProjectTime = { project_id: string; ms: number };
+
+export type DayStat = {
+  start_ms: number;
+  end_ms: number;
+  active_ms: number;
+  unlabeled_ms: number;
+  projects: ProjectTime[];
+};
+
+export type Dashboard = {
+  from_ms: number;
+  to_ms: number;
+  active_ms: number;
+  labeled_ms: number;
+  unlabeled_ms: number;
+  projects: ProjectTime[];
+  days: DayStat[];
+  summary: Summary;
+};
+
 export const api = {
   status: () => invoke<StatusReply>("get_status"),
   events: (fromMs: number, toMs: number) => invoke<EventRow[]>("get_events", { fromMs, toMs }),
@@ -92,5 +113,7 @@ export const api = {
     invoke<void>("update_label", { id, projectId, description }),
   endLabelNow: (id: string) => invoke<void>("end_label_now", { id }),
   deleteLabel: (id: string) => invoke<void>("delete_label", { id }),
+  /** `bounds`: local midnights, N days → N+1 values. */
+  dashboard: (bounds: number[]) => invoke<Dashboard>("get_dashboard", { bounds }),
   requestScreenRecording: () => invoke<boolean>("request_screen_recording"),
 };

@@ -1,4 +1,5 @@
 mod context;
+mod dashboard;
 mod db;
 mod labels;
 mod summary;
@@ -128,6 +129,19 @@ fn delete_label(state: State<AppState>, id: String) -> Result<(), String> {
     db::delete_label(&conn, &id).map_err(|e| e.to_string())
 }
 
+/// Dashboard for a period. `bounds`: local midnights, N days → N+1 values.
+#[tauri::command]
+fn get_dashboard(state: State<AppState>, bounds: Vec<i64>) -> Result<dashboard::Dashboard, String> {
+    if bounds.len() < 2 || bounds.windows(2).any(|w| w[1] <= w[0]) {
+        return Err("Invalid period.".into());
+    }
+    let (from, to) = (bounds[0], bounds[bounds.len() - 1]);
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let events = db::events_between(&conn, from, to).map_err(|e| e.to_string())?;
+    let labels = labels::list(&conn, from, to, db::now_ms())?;
+    Ok(dashboard::build(&events, &labels, &bounds))
+}
+
 #[tauri::command]
 fn request_screen_recording() -> bool {
     tracker::platform::request_screen_recording()
@@ -232,6 +246,7 @@ pub fn run() {
             update_label,
             end_label_now,
             delete_label,
+            get_dashboard,
             request_screen_recording
         ])
         .build(tauri::generate_context!())
