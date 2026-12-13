@@ -1,0 +1,375 @@
+//! Background tracker: every POLL it looks at the foreground window and
+//! extends the current activity event, or starts a new one.
+//!
+//! The decision logic (`TrackerCore::step`) is pure apart from the DB and is
+//! unit-tested with an in-memory database. OS access lives in `mac.rs` /
+//! `windows.rs` behind the same function names.
+
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(target_os = "macos")]
+pub use mac as platform;
+
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+pub use windows as platform;
+
+use crate::context::{context_for, is_browser, is_passive, normalize_app};
+use crate::db::{self, Db, NewEvent};
+use rusqlite::Connection;
+use serde::Serialize;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const POLL: Duration = Duration::from_secs(2);
+/// No keyboard/mouse input for this long → the user is away.
+pub const IDLE_LIMIT_S: u64 = 5 * 60;
+/// Same, during calls and videos (see `context::is_passive`).
+pub const PASSIVE_IDLE_LIMIT_S: u64 = 90 * 60;
+/// Two polls further apart than this mean the computer was asleep
+/// (or the process was frozen): the open event is closed at the last poll.
+pub const GAP_LIMIT_MS: i64 = 15_000;
+/// A browser URL is re-read when the tab title changes, or at least this often.
+const URL_REFRESH: Duration = Duration::from_secs(10);
+
+/// One look at the computer.
+#[derive(Debug, Clone)]
+pub enum Observation {
+    Locked,
+    NoWindow,
+    Window {
+        app: String,
+        title: String,
+        url: Option<String>,
+        idle_s: u64,
+    },
+}
+
+/// What the UI shows in the status bar.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Status {
+    /// "starting" | "active" | "idle" | "locked" | "no_window"
+    pub state: String,
+    pub app: Option<String>,
+    pub context: Option<String>,
+    pub title: Option<String>,
+    pub since_ms: Option<i64>,
+    pub idle_s: u64,
+}
+
+struct OpenEvent {
+    id: String,
+    app: String,
+    context: Option<String>,
+    start_ms: i64,
+    last_ms: i64,
+}
+
+#[derive(Default)]
+pub struct TrackerCore {
+    open: Option<OpenEvent>,
+}
+
+impl TrackerCore {
+    pub fn step(
+        &mut self,
+        conn: &Connection,
+        device_id: &str,
+        now: i64,
+        obs: Observation,
+    ) -> rusqlite::Result<Status> {
+        // Computer was asleep (or we were frozen): the open event already ends
+        // at the last poll, so just forget it.
+        if self.open.as_ref().is_some_and(|o| now - o.last_ms > GAP_LIMIT_MS) {
+            self.open = None;
+        }
+
+        let (app, title, url, idle_s) = match obs {
+            Observation::Locked => {
+                self.open = None;
+                return Ok(status("locked", 0));
+            }
+            Observation::NoWindow => {
+                self.open = None;
+                return Ok(status("no_window", 0));
+            }
+            Observation::Window { app, title, url, idle_s } => (app, title, url, idle_s),
+        };
+
+        let limit = if is_passive(&app, url.as_deref()) {
+            PASSIVE_IDLE_LIMIT_S
+        } else {
+            IDLE_LIMIT_S
+        };
+        if idle_s > limit {
+            // Away: the event really ended when the last input happened.
+            if let Some(o) = self.open.take() {
+                let last_input = now - (idle_s as i64) * 1000;
+                db::set_event_end(conn, &o.id, last_input.min(o.last_ms))?;
+            }
+            return Ok(status("idle", idle_s));
+        }
+
+        let ctx = context_for(&app, &title, url.as_deref());
+        let ctx_value = ctx.as_ref().map(|c| c.value().to_string());
+
+        match &mut self.open {
+            Some(o) if o.app == app && o.context == ctx_value => {
+                db::set_event_end(conn, &o.id, now)?;
+                o.last_ms = now;
+            }
+            _ => {
+                if let Some(o) = self.open.take() {
+                    db::set_event_end(conn, &o.id, now)?;
+                }
+                let id = db::insert_event(
+                    conn,
+                    &NewEvent {
+                        device_id,
+                        start_ms: now,
+                        app: &app,
+                        title: &title,
+                        url: url.as_deref(),
+                        context_kind: ctx.as_ref().map(|c| c.kind()),
+                        context: ctx_value.as_deref(),
+                    },
+                )?;
+                self.open = Some(OpenEvent {
+                    id,
+                    app: app.clone(),
+                    context: ctx_value.clone(),
+                    start_ms: now,
+                    last_ms: now,
+                });
+            }
+        }
+
+        let o = self.open.as_ref().expect("just set");
+        Ok(Status {
+            state: "active".into(),
+            app: Some(app),
+            context: ctx_value,
+            title: Some(title),
+            since_ms: Some(o.start_ms),
+            idle_s,
+        })
+    }
+}
+
+fn status(state: &str, idle_s: u64) -> Status {
+    Status {
+        state: state.into(),
+        idle_s,
+        ..Default::default()
+    }
+}
+
+/// Reads the OS. Caches the browser URL because reading it is the only
+/// expensive call (an AppleScript on macOS, a UI Automation query on Windows).
+struct Observer {
+    url_cache: Option<(String, String, Option<String>, Instant)>,
+}
+
+impl Observer {
+    fn observe(&mut self) -> Observation {
+        if platform::is_screen_locked() {
+            return Observation::Locked;
+        }
+        let Some(w) = platform::active_window() else {
+            return Observation::NoWindow;
+        };
+        let app = normalize_app(&w.app_name, &w.process_path);
+        let url = if is_browser(&app) {
+            match &self.url_cache {
+                Some((a, t, u, at)) if *a == app && *t == w.title && at.elapsed() < URL_REFRESH => {
+                    u.clone()
+                }
+                _ => {
+                    let u = platform::browser_url(&app);
+                    self.url_cache = Some((app.clone(), w.title.clone(), u.clone(), Instant::now()));
+                    u
+                }
+            }
+        } else {
+            None
+        };
+        let idle_s = user_idle::UserIdle::get_time()
+            .map(|i| i.as_seconds())
+            .unwrap_or(0);
+        Observation::Window {
+            app,
+            title: w.title,
+            url,
+            idle_s,
+        }
+    }
+}
+
+/// Raw window data from the OS, before normalization.
+pub struct RawWindow {
+    pub app_name: String,
+    pub title: String,
+    pub process_path: std::path::PathBuf,
+}
+
+impl From<active_win_pos_rs::ActiveWindow> for RawWindow {
+    fn from(w: active_win_pos_rs::ActiveWindow) -> Self {
+        RawWindow {
+            app_name: w.app_name,
+            title: w.title,
+            process_path: w.process_path,
+        }
+    }
+}
+
+/// Starts the tracker thread. It runs until the app exits.
+pub fn spawn(db: Db, status: Arc<Mutex<Status>>) {
+    std::thread::Builder::new()
+        .name("tracker".into())
+        .spawn(move || {
+            let device_id = {
+                let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                db::device_id(&conn).expect("cannot read device id")
+            };
+            let mut core = TrackerCore::default();
+            let mut observer = Observer { url_cache: None };
+            loop {
+                // A bug in one poll must never stop tracking for the rest of the day.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let obs = observer.observe();
+                    let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+                    core.step(&conn, &device_id, db::now_ms(), obs)
+                }));
+                match result {
+                    Ok(Ok(s)) => *status.lock().unwrap_or_else(|e| e.into_inner()) = s,
+                    Ok(Err(e)) => eprintln!("tracker: database error: {e}"),
+                    Err(_) => eprintln!("tracker: poll panicked, continuing"),
+                }
+                std::thread::sleep(POLL);
+            }
+        })
+        .expect("cannot start tracker thread");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> (Connection, TrackerCore) {
+        let path = std::env::temp_dir().join(format!("tgt-test-{}.db", uuid::Uuid::new_v4()));
+        (db::open(&path).unwrap(), TrackerCore::default())
+    }
+
+    fn win(app: &str, title: &str, url: Option<&str>, idle_s: u64) -> Observation {
+        Observation::Window {
+            app: app.into(),
+            title: title.into(),
+            url: url.map(Into::into),
+            idle_s,
+        }
+    }
+
+    fn events(c: &Connection) -> Vec<db::EventRow> {
+        db::events_between(c, 0, i64::MAX).unwrap()
+    }
+
+    #[test]
+    fn same_app_and_context_extends_one_event() {
+        let (c, mut t) = setup();
+        for i in 0..5 {
+            let title = format!("file{i}.rs — robopack — Visual Studio Code");
+            t.step(&c, "d", 1000 + i * 2000, win("VS Code", &title, None, 0)).unwrap();
+        }
+        let ev = events(&c);
+        assert_eq!(ev.len(), 1);
+        assert_eq!((ev[0].start_ms, ev[0].end_ms), (1000, 9000));
+        assert_eq!(ev[0].context.as_deref(), Some("robopack"));
+    }
+
+    #[test]
+    fn switching_site_starts_new_event_without_gaps() {
+        let (c, mut t) = setup();
+        t.step(&c, "d", 0, win("Chrome", "A", Some("https://reddit.com/a"), 0)).unwrap();
+        t.step(&c, "d", 2000, win("Chrome", "B", Some("https://old.reddit.com/b"), 0)).unwrap();
+        t.step(&c, "d", 4000, win("Chrome", "C", Some("https://github.com"), 0)).unwrap();
+        let ev = events(&c);
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0].context.as_deref(), Some("reddit.com"));
+        assert_eq!(ev[0].end_ms, 4000);
+        assert_eq!(ev[1].start_ms, 4000);
+    }
+
+    /// Polls every 2 s like the real loop, from `from` to `to` (inclusive),
+    /// with the last keyboard/mouse input at `last_input_ms`. Returns the last status.
+    fn poll_range(
+        t: &mut TrackerCore,
+        c: &Connection,
+        from: i64,
+        to: i64,
+        last_input_ms: i64,
+        app: &str,
+        url: Option<&str>,
+    ) -> Status {
+        let mut s = Status::default();
+        let mut now = from;
+        while now <= to {
+            let idle_s = ((now - last_input_ms).max(0) / 1000) as u64;
+            s = t.step(c, "d", now, win(app, "x", url, idle_s)).unwrap();
+            now += 2000;
+        }
+        s
+    }
+
+    #[test]
+    fn idle_backdates_the_end_to_last_input() {
+        let (c, mut t) = setup();
+        // Last input at 10 s, then nothing. Under the limit the event keeps growing…
+        let s = poll_range(&mut t, &c, 0, 310_000, 10_000, "Telegram", None);
+        assert_eq!(s.state, "active");
+        // …once past 5 minutes, the end goes back to the last input.
+        let s = poll_range(&mut t, &c, 312_000, 320_000, 10_000, "Telegram", None);
+        assert_eq!(s.state, "idle");
+        assert_eq!(events(&c)[0].end_ms, 10_000);
+        // Back at the keyboard: a new event.
+        poll_range(&mut t, &c, 322_000, 330_000, 322_000, "Telegram", None);
+        assert_eq!(events(&c).len(), 2);
+    }
+
+    #[test]
+    fn calls_are_not_cut_by_idle() {
+        let (c, mut t) = setup();
+        let meet = Some("https://meet.google.com/abc");
+        // 30 minutes without input during a call: still active.
+        let s = poll_range(&mut t, &c, 0, 1_800_000, 0, "Chrome", meet);
+        assert_eq!(s.state, "active");
+        assert_eq!(events(&c).len(), 1);
+        assert_eq!(events(&c)[0].end_ms, 1_800_000);
+    }
+
+    #[test]
+    fn lock_closes_event() {
+        let (c, mut t) = setup();
+        t.step(&c, "d", 0, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        t.step(&c, "d", 2000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        assert_eq!(t.step(&c, "d", 4000, Observation::Locked).unwrap().state, "locked");
+        t.step(&c, "d", 60_000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        let ev = events(&c);
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0].end_ms, 2000);
+        assert_eq!(ev[1].start_ms, 60_000);
+    }
+
+    #[test]
+    fn sleep_gap_closes_event_at_last_poll() {
+        let (c, mut t) = setup();
+        t.step(&c, "d", 0, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        t.step(&c, "d", 2000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        // laptop lid closed for an hour
+        t.step(&c, "d", 3_602_000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        let ev = events(&c);
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0].end_ms, 2000);
+        assert_eq!(ev[1].start_ms, 3_602_000);
+    }
+}

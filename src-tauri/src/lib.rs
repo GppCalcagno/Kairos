@@ -1,0 +1,135 @@
+mod context;
+mod db;
+mod tracker;
+
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+struct AppState {
+    db: db::Db,
+    status: Arc<Mutex<tracker::Status>>,
+    data_dir: PathBuf,
+}
+
+#[derive(Serialize)]
+struct StatusReply {
+    tracker: tracker::Status,
+    data_dir: String,
+    screen_recording: bool,
+    dev_build: bool,
+}
+
+#[tauri::command]
+fn get_status(state: State<AppState>) -> StatusReply {
+    StatusReply {
+        tracker: state.status.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        data_dir: state.data_dir.display().to_string(),
+        screen_recording: tracker::platform::screen_recording_granted(),
+        dev_build: cfg!(debug_assertions),
+    }
+}
+
+#[tauri::command]
+fn get_events(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<db::EventRow>, String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::events_between(&conn, from_ms, to_ms).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn request_screen_recording() -> bool {
+    tracker::platform::request_screen_recording()
+}
+
+/// Where the database lives:
+/// - `portable.txt` next to the executable → `data/` next to the executable;
+/// - otherwise the OS app-data folder, with a "-dev" suffix for development
+///   builds so testing never touches real data.
+fn data_dir(app: &AppHandle) -> PathBuf {
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+        if exe_dir.join("portable.txt").exists() {
+            return exe_dir.join("data");
+        }
+    }
+    let base = app.path().app_data_dir().expect("no app data dir");
+    if cfg!(debug_assertions) {
+        let name = format!("{}-dev", base.file_name().unwrap_or_default().to_string_lossy());
+        base.with_file_name(name)
+    } else {
+        base
+    }
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // Must be first: a second copy of the app would track everything twice.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let dir = data_dir(app.handle());
+            std::fs::create_dir_all(&dir)?;
+            let conn = db::open(&dir.join("tg_tracker.db"))?;
+
+            // Start at login by default in real builds (can be turned off later in Settings).
+            if !cfg!(debug_assertions) && db::get_setting(&conn, "autostart_initialized")?.is_none() {
+                let _ = app.autolaunch().enable();
+                db::set_setting(&conn, "autostart_initialized", "1")?;
+            }
+
+            let db: db::Db = Arc::new(Mutex::new(conn));
+            let status = Arc::new(Mutex::new(tracker::Status {
+                state: "starting".into(),
+                ..Default::default()
+            }));
+            tracker::spawn(db.clone(), status.clone());
+            app.manage(AppState { db, status, data_dir: dir });
+
+            // Menu bar / system tray icon: the app keeps tracking when the window is closed.
+            let open = MenuItem::with_id(app, "open", "Apri tg_tracker", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Esci (ferma il tracking)", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quit])?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().expect("no icon").clone())
+                .tooltip("tg_tracker")
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => show_main_window(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window only hides it; "Esci" in the tray quits.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![get_status, get_events, request_screen_recording])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // macOS: clicking the Dock icon reopens the hidden window.
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                show_main_window(app);
+            }
+            let _ = (app, event);
+        });
+}
