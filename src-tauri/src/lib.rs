@@ -1,5 +1,6 @@
 mod context;
 mod db;
+mod summary;
 mod tracker;
 
 use serde::Serialize;
@@ -38,6 +39,22 @@ fn get_status(state: State<AppState>) -> StatusReply {
 fn get_events(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<db::EventRow>, String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     db::events_between(&conn, from_ms, to_ms).map_err(|e| e.to_string())
+}
+
+/// Sessions of a time range (normally one day), each with its summary.
+#[tauri::command]
+fn get_sessions(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<summary::Session>, String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let events = db::events_between(&conn, from_ms, to_ms).map_err(|e| e.to_string())?;
+    Ok(summary::sessions(&events, from_ms, to_ms))
+}
+
+/// Summary of any time range: a whole day, or a range selected on the timeline.
+#[tauri::command]
+fn get_summary(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<summary::Summary, String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let events = db::events_between(&conn, from_ms, to_ms).map_err(|e| e.to_string())?;
+    Ok(summary::summarize(&events, from_ms, to_ms))
 }
 
 #[tauri::command]
@@ -128,7 +145,13 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, get_events, request_screen_recording])
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            get_events,
+            get_sessions,
+            get_summary,
+            request_screen_recording
+        ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {

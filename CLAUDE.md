@@ -6,7 +6,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop). It records 
 
 **Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
 
-> Status: **step 1 (tracker) implemented on macOS**, being validated. Windows code is written but not yet tested on a real machine.
+> Status: **step 1 (tracker) and step 2 (timeline + session summary) implemented on macOS**; tracker still being validated. Windows code is written but not yet tested on a real machine.
 
 ---
 
@@ -133,7 +133,7 @@ other apps                 8m
 **Anti-fragmentation rules:**
 - **Browsers**: detail by **registrable domain** (`reddit.com`), never by URL or page. Exception: `google.com` and `microsoft.com` keep the subdomain (`meet.google.com` ≠ `docs.google.com`).
 - **VS Code / Cursor**: detail by **workspace**, from the title. On macOS the title is `file — workspace` (no app name); on Windows `file - workspace - Visual Studio Code`. Remote sessions (`[SSH: piComputer]`) keep only the workspace name.
-- At most **5 items per level**. Items under 2 minutes or under 3% of the session go into **"other"** (configurable).
+- At most **5 items per level**. Items under 2 minutes or under 3% of the range go into **"other"** (for short ranges the 2-minute floor drops to 10% of the range, so a 4-minute session still shows its parts). Constants at the top of `summary.rs`.
 - Other apps (Telegram, Finder…) have no detail: name only.
 - **Readable names**: `Code` → `VS Code`, `chrome.exe` → `Chrome`, invisible characters stripped (`‎WhatsApp` → `WhatsApp`): same program, same name on Mac and Windows.
 
@@ -298,7 +298,7 @@ GitHub Actions with `tauri-apps/tauri-action`, matrix `macos-latest` + `windows-
 tg_tracker/                  # repo folder (name chosen by the user)
 ├── CLAUDE.md
 ├── assets/                  # icon sources (SVG)
-├── src/                     # React UI (views only)
+├── src/                     # React UI: App.tsx (shell), views/ (Timeline, RawEvents), components/ (SummaryPanel), lib/ (api, format)
 ├── src-tauri/
 │   ├── Info.plist           # macOS permission texts
 │   ├── icons/               # generated app icons + tray-template.png
@@ -307,7 +307,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 │       ├── tracker/         # mod.rs (loop + tested state machine), mac.rs, windows.rs
 │       ├── context.rs       # app name normalization, domain, VS Code workspace
 │       ├── db.rs            # schema, migrations, queries
-│       ├── summary.rs       # sessions + hierarchical summary (§4) + dashboard (§6)  [step 2]
+│       ├── summary.rs       # sessions + hierarchical summary (§4), tested
 │       ├── sync/            # drive.rs (API + OAuth), merge.rs                       [step 6]
 │       └── io/              # export.rs, import.rs                                   [step 5]
 └── .github/workflows/build.yml
@@ -318,7 +318,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 ## 11. Roadmap
 
 1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
-2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4.
+2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline to summarize any range; the panel shows the whole day when nothing is selected)
 3. **Projects and entries**: CRUD, timer, "Create entry" from a session, List view.
 4. **Dashboard** with period selector.
 5. **Import/export**.
