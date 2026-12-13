@@ -66,8 +66,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A readable name for this computer, shown in Settings on every device.
+/// macOS: the name set in System Settings ("Giuseppe's MacBook"), not the
+/// network host name ("giuseppe---mc1.home"). Elsewhere: the host name.
 pub fn device_name() -> String {
-    gethostname::gethostname().to_string_lossy().trim_end_matches(".local").to_string()
+    #[cfg(target_os = "macos")]
+    if let Ok(out) = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output() {
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !name.is_empty() {
+            return name;
+        }
+    }
+    let host = gethostname::gethostname().to_string_lossy().to_string();
+    host.split('.').next().unwrap_or(&host).to_string()
 }
 
 impl Sync {
