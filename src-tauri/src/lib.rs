@@ -3,6 +3,7 @@ mod dashboard;
 mod db;
 mod labels;
 mod summary;
+mod sync;
 mod tracker;
 
 use serde::Serialize;
@@ -17,6 +18,7 @@ struct AppState {
     db: db::Db,
     status: Arc<Mutex<tracker::Status>>,
     data_dir: PathBuf,
+    sync: sync::Sync,
 }
 
 #[derive(Serialize)]
@@ -142,6 +144,29 @@ fn get_dashboard(state: State<AppState>, bounds: Vec<i64>) -> Result<dashboard::
     Ok(dashboard::build(&events, &labels, &bounds))
 }
 
+// ---------- Google Drive sync ----------
+
+#[tauri::command]
+fn get_sync_status(state: State<AppState>) -> sync::SyncStatus {
+    state.sync.status()
+}
+
+#[tauri::command]
+fn sync_connect(app: AppHandle, state: State<AppState>) {
+    use tauri_plugin_opener::OpenerExt;
+    state.sync.connect(move |url| app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()));
+}
+
+#[tauri::command]
+fn sync_now(state: State<AppState>) {
+    state.sync.sync_now();
+}
+
+#[tauri::command]
+fn sync_disconnect(state: State<AppState>) {
+    state.sync.disconnect();
+}
+
 #[tauri::command]
 fn request_screen_recording() -> bool {
     tracker::platform::request_screen_recording()
@@ -226,7 +251,8 @@ pub fn run() {
                 ..Default::default()
             }));
             tracker::spawn(db.clone(), status.clone());
-            app.manage(AppState { db, status, data_dir: dir });
+            let sync = sync::spawn(db.clone());
+            app.manage(AppState { db, status, data_dir: dir, sync });
 
             // Menu bar / system tray icon: the app keeps tracking when the window is closed.
             let open = MenuItem::with_id(app, "open", "Open Kairos", true, None::<&str>)?;
@@ -283,6 +309,10 @@ pub fn run() {
             end_label_now,
             delete_label,
             get_dashboard,
+            get_sync_status,
+            sync_connect,
+            sync_now,
+            sync_disconnect,
             request_screen_recording
         ])
         .build(tauri::generate_context!())

@@ -98,6 +98,21 @@ export type Dashboard = {
 
 export type AutostartReply = { available: boolean; enabled: boolean };
 
+export type DeviceInfo = { device_id: string; name: string; last_seen_ms: number };
+
+export type SyncStatus = {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  syncing: boolean;
+  signing_in: boolean;
+  last_sync_ms: number | null;
+  last_error: string | null;
+  this_device: string;
+  devices: DeviceInfo[];
+  folder: string;
+};
+
 export const api = {
   status: () => invoke<StatusReply>("get_status"),
   events: (fromMs: number, toMs: number) => invoke<EventRow[]>("get_events", { fromMs, toMs }),
@@ -119,5 +134,9 @@ export const api = {
   dashboard: (bounds: number[]) => invoke<Dashboard>("get_dashboard", { bounds }),
   getAutostart: () => invoke<AutostartReply>("get_autostart"),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
+  syncStatus: () => invoke<SyncStatus>("get_sync_status"),
+  syncConnect: () => invoke<void>("sync_connect"),
+  syncNow: () => invoke<void>("sync_now"),
+  syncDisconnect: () => invoke<void>("sync_disconnect"),
   requestScreenRecording: () => invoke<boolean>("request_screen_recording"),
 };

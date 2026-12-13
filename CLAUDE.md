@@ -6,7 +6,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 
 **Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
 
-> Status: **steps 1–4 implemented on macOS** (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows code is written but not yet tested on a real machine.
+> Status: **steps 1–4 and 6 (sync) implemented on macOS** (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows code is written but not yet tested on a real machine.
 
 ---
 
@@ -147,31 +147,29 @@ The same summary, with the same rules, is used in the dashboard for a whole peri
 
 ## 5. Sync across devices
 
-### Choice: Google Drive API, visible folder, one file set per device
+### Choice: Google Drive API, visible folder, files per device — implemented (`src-tauri/src/sync/`)
 
-Scope **`drive.file`**: the app only accesses **files it created**; non-sensitive scope. The folder is **visible** in the user's Drive, so `/life-recap` can later read it through the Drive connector.
+Scope **`drive.file`** (+ `openid email` to show the account): the app only accesses **files it created**; non-sensitive scope. One **visible** folder in "My Drive" (`Kairos`, or `Kairos-dev` for development builds), flat:
 
 ```
 My Drive/Kairos/
-├── devices/<deviceId>/state.json                  # projects, entries, settings (snapshot)
-└── devices/<deviceId>/activity/2026-12-13.json.gz # one day of activity
+├── state-<deviceId>.json                    # all projects + labels this computer knows (tombstones included)
+└── activity-<deviceId>-<YYYY-MM-DD>.json.gz # one UTC day of that computer's activity
 ```
 
-**Algorithm:**
-1. Download other devices' `state.json` and merge records by `id`, keeping the most recent `updated_at` (*last-write-wins*).
-2. Upload its own full `state.json`: small, under 1 MB per year.
-3. Activity: upload **only today's file** (past days never change). From other devices download only files newer than the last sync.
+**Algorithm** (`sync/mod.rs`, every 5 min + at start + after connecting + "Sync now"):
+1. List the folder; download only files of **other** devices whose `modifiedTime` changed since last seen (`sync_seen` setting), state files first.
+2. Merge (`sync/merge.rs`, tested): projects and labels by `id`, **last-write-wins** on `updated_at` (SQL upsert `WHERE excluded.updated_at > …`); activity events inserted, or extended if the end grew. A device never imports its own activity.
+3. Upload this device's full `state-<me>.json` and the activity days changed since the last sync (`sync_activity_since`).
+4. Store `sync_last_ms` and the known devices (`sync_devices`, shown in Settings).
 
-**Why it works well:**
-- Each device writes only its own folder: no conflicts.
-- Offline-first: sync catches up when the network is back.
-- Deletions propagate through tombstones.
-- The dashboard sees activity from **all computers**.
+Each device writes only its own files: no write conflicts. Offline-first. Deletions travel as tombstones. Known limits: a project created with the same name on two computers before syncing appears twice (archive one); labels made on two computers for the same moment can overlap.
 
-**Google login (desktop OAuth):**
-- "Desktop app" OAuth client in Google Cloud Console, Drive API enabled, loopback redirect `127.0.0.1` + PKCE.
-- Refresh token in the OS keyring.
-- ⚠️ The consent screen must be **"In production"**: in "Testing" the token expires every 7 days. To verify during setup.
+**Google login (desktop OAuth, `sync/google.rs`):**
+- Loopback redirect on `127.0.0.1:<random port>` + **PKCE** + `state`; browser opened with `tauri-plugin-opener`. Refresh token in the OS keychain via `keyring` v3 (service `dev.peppos.kairos` / `-dev`).
+- **OAuth client id/secret are not in the repo**: compiled in from `KAIROS_GOOGLE_CLIENT_ID` / `KAIROS_GOOGLE_CLIENT_SECRET` (env vars, or the git-ignored `.env.google` at the repo root, read by `build.rs`). CI gets them from the repo **secrets** of the same names. Without them the app builds and Settings says sync isn't set up.
+- Google Cloud project: Drive API enabled, OAuth client type **Desktop app**, consent screen **External, In production** (in "Testing" refresh tokens expire after 7 days).
+- HTTP with `ureq` (blocking, rustls), gzip with `flate2`.
 
 ### Alternatives considered
 
@@ -329,7 +327,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (the only place to create/edit projects), manual activities. Raw events tab kept to inspect what is saved. ← **done**
 4. **Dashboard** with period selector. ← **done**
 5. **Import/export**.
-6. **Google Drive sync**.
+6. **Google Drive sync**. ← **implemented**, to be tested with the user's Google Cloud OAuth client
 7. **Polish**: notification when back from idle, more settings (idle limits, session gap). *(Settings tab with "Start at login" already done.)*
 
 ---

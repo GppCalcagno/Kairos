@@ -25,3 +25,6 @@ dist-ssr
 
 # Reference screenshots (contain personal data)
 image*.png
+
+# Google OAuth client for sync (never committed)
+.env.google

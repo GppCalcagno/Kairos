@@ -50,6 +50,10 @@ jobs:
   windows-app:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: windows-latest
+    env:
+      # Google OAuth client for Drive sync (repo secrets; without them sync shows as "not set up").
+      KAIROS_GOOGLE_CLIENT_ID: ${{ secrets.KAIROS_GOOGLE_CLIENT_ID }}
+      KAIROS_GOOGLE_CLIENT_SECRET: ${{ secrets.KAIROS_GOOGLE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,6 +85,9 @@ jobs:
   release:
     # No `needs: test`: test is skipped on tags, and building the release already compiles everything.
     if: startsWith(github.ref, 'refs/tags/v')
+    env:
+      KAIROS_GOOGLE_CLIENT_ID: ${{ secrets.KAIROS_GOOGLE_CLIENT_ID }}
+      KAIROS_GOOGLE_CLIENT_SECRET: ${{ secrets.KAIROS_GOOGLE_CLIENT_SECRET }}
     permissions:
       contents: write
     strategy:

@@ -127,7 +127,7 @@ pub fn set_event_end(conn: &Connection, id: &str, end_ms: i64) -> rusqlite::Resu
     Ok(())
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, serde::Deserialize, Clone, PartialEq)]
 pub struct EventRow {
     pub id: String,
     pub device_id: String,
