@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy · Kairos</title>
+  <meta name="description" content="What Kairos records, where it is stored, and what it does with your Google account.">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/owl.png" alt="">Kairos</a>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="guide.html">Guide</a>
+      <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>
+    </div>
+    <a class="btn primary small" href="./#download">Download</a>
+  </div>
+</nav>
+
+<div class="guide-layout">
+  <aside class="toc">
+    <div class="toc-title">On this page</div>
+    <a href="#summary">In short</a>
+    <a href="#recorded">What Kairos records</a>
+    <a href="#stored">Where it is stored</a>
+    <a href="#google">Google Drive sync</a>
+    <a href="#not">What Kairos never does</a>
+    <a href="#control">Your control</a>
+    <a href="#contact">Contact</a>
+  </aside>
+
+  <main class="guide">
+    <h1>Privacy policy</h1>
+    <p class="lead">Kairos is a desktop app that runs on your computer. It has no servers and no accounts of its own. Last updated: 14 December 2026.</p>
+
+    <h2 id="summary">In short</h2>
+    <ul>
+      <li>Your activity is stored <strong>only on your computer</strong>, in a local database.</li>
+      <li>If you turn on sync, it is copied <strong>only to your own Google Drive</strong>, in a folder Kairos creates.</li>
+      <li>The developer of Kairos receives <strong>no data at all</strong>: no analytics, no telemetry, no crash reports.</li>
+    </ul>
+
+    <h2 id="recorded">What Kairos records</h2>
+    <p>While it runs, every two seconds Kairos records:</p>
+    <ul>
+      <li>the name of the app in front of you and its window title;</li>
+      <li>for supported browsers, the address of the active tab, and from it the website's domain;</li>
+      <li>for code editors, the name of the open project (taken from the window title);</li>
+      <li>when you are idle, away, or the screen is locked (as a pause, not as content).</li>
+    </ul>
+    <p>It also stores what you enter yourself: projects, labels and their descriptions, manual activities, and settings.</p>
+
+    <h2 id="stored">Where it is stored</h2>
+    <p>Everything is kept in a SQLite file on your computer (<code>kairos.db</code>, in the app's data folder, shown in <em>Settings</em>). Kairos never deletes your activity automatically.</p>
+
+    <h2 id="google">Google Drive sync (optional)</h2>
+    <p>If you choose <strong>Connect Google Drive</strong>, you sign in with Google and grant Kairos these permissions:</p>
+    <ul>
+      <li><strong><code>drive.file</code></strong>: create and update files in your Google Drive, limited to the files Kairos itself creates. Kairos cannot see, read or change any other file in your Drive.</li>
+      <li><strong><code>openid</code> and <code>email</code></strong>: know which Google account is connected, to show it in Settings.</li>
+    </ul>
+    <p>Kairos uses these permissions only to keep your computers in sync: it uploads your projects, labels and activity to a <code>Kairos</code> folder in your Drive, and downloads the files your other computers put there. The data goes directly from your computer to Google; it does not pass through any server of ours. The sign-in token is stored in your system's secure keychain (macOS Keychain or Windows Credential Manager).</p>
+    <p>Kairos's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Data obtained from Google is not used for advertising, not sold, and not shared with anyone.</p>
+
+    <h2 id="not">What Kairos never does</h2>
+    <ul>
+      <li>It does not record keystrokes, take screenshots, or read the contents of your files or web pages.</li>
+      <li>It does not send any data to the developer or to third parties.</li>
+      <li>It does not show ads or use your data for any purpose other than showing it back to you.</li>
+    </ul>
+
+    <h2 id="control">Your control</h2>
+    <ul>
+      <li><strong>Disconnect</strong> in <em>Settings → Sync</em> forgets your Google sign-in on that computer. You can also revoke access any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+      <li>Delete the <code>Kairos</code> folder in your Google Drive to remove the synced copy.</li>
+      <li>Delete the app's data folder to remove everything stored locally (see the <a href="guide.html#uninstall">guide</a>).</li>
+    </ul>
+
+    <h2 id="contact">Contact</h2>
+    <p>Questions about privacy: open an <a href="https://github.com/GppCalcagno/Kairos/issues">issue on GitHub</a>.</p>
+  </main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/owl.png" alt="">Kairos</a>
+    <span>Time as you live it, not as the clock counts it.</span>
+    <div class="links">
+      <a href="guide.html">Guide</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

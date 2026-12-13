@@ -139,7 +139,7 @@ On macOS in development, grant *Screen Recording* and *Automation* to the termin
 - [x] Dashboard for any period
 - [x] Start at login, quietly in the menu bar
 - [ ] Import / export (full backup and CSV)
-- [ ] Sync between computers through your own Google Drive
+- [x] Sync between computers through your own Google Drive
 - [ ] Notification when you're back from a long break
 
 ---
