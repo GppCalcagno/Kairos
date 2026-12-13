@@ -340,9 +340,10 @@ tg_tracker/                  # repo folder (name chosen by the user)
 - Claude Code on **both** machines, same repo and same CLAUDE.md. On Windows: `git pull`, test, fix Windows-specific issues there.
 - Run in development: `npm run tauri dev`. Rust tests: `cd src-tauri && cargo test`.
 
-### CI (GitHub Actions)
-- Every push: `cargo test` + `cargo clippy` + build on `macos-latest` **and** `windows-latest`. A Mac change that breaks Windows is caught immediately.
-- Every `v*` tag: `tauri-action` builds the apps into a draft release; the Windows portable zip is uploaded as an artifact.
+### CI (GitHub Actions) — free plan, minutes are scarce
+- The user has the **free GitHub plan**: Actions minutes are limited, macOS minutes cost ~10x and Windows ~2x. **Don't push every commit**: commit locally as often as useful, **push only at milestones** (end of a step, or when Windows needs checking). Never push several times in a row.
+- Push to `main`: `cargo test` + `cargo clippy` on **Windows only** (macOS is covered by running `cargo test` locally before pushing). Docs/icon-only changes (`**.md`, `assets/**`) don't trigger CI; a newer push cancels an older running one. Manual run: `gh workflow run build`.
+- `v*` tag: `tauri-action` builds the macOS and Windows apps into a draft release; the Windows portable zip is uploaded as an artifact. Tags only for real releases.
 - **No** local cross-compilation to Windows: experimental and fragile with Tauri. That's what CI is for.
 
 ### Code organization
