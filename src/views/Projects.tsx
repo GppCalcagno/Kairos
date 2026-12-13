@@ -43,8 +43,8 @@ export function Projects() {
           }}
         >
           <input className="input" placeholder="New project name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <button type="submit" className="primary" disabled={!newName.trim()}>
-            Add project
+          <button type="submit" className="primary add-btn" disabled={!newName.trim()} title="Add project" aria-label="Add project">
+            +
           </button>
         </form>
         {error && <p className="error">{error}</p>}

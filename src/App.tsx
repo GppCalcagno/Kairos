@@ -78,7 +78,7 @@ export default function App() {
       )}
 
       {tab !== "projects" && (
-      <div className="toolbar">
+        <div className="toolbar">
         <button onClick={() => setDay(prevDay(day))} aria-label="Previous day">
           ‹
         </button>

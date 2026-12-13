@@ -196,8 +196,7 @@ export function LabelForm({ initial, projects, hint, children, submitLabel, onSa
   );
 }
 
-const NEW = "__new__";
-
+/** Choose a project. Projects are created only in the Projects tab. */
 function ProjectPicker({
   projects,
   value,
@@ -207,67 +206,18 @@ function ProjectPicker({
   value: string | null;
   onChange: (id: string | null) => void;
 }) {
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<Project[]>([]);
-  const all = [...projects, ...created.filter((c) => !projects.some((p) => p.id === c.id))];
   // Archived projects are hidden, except the one already chosen (editing an old label).
-  const options = all.filter((p) => !p.archived || p.id === value);
-  const current = all.find((p) => p.id === value);
+  const options = projects.filter((p) => !p.archived || p.id === value);
+  const current = projects.find((p) => p.id === value);
 
-  if (creating) {
-    const create = async () => {
-      try {
-        const p = await api.createProject(name);
-        setCreated((c) => [...c, p]);
-        onChange(p.id);
-        setCreating(false);
-        setName("");
-        setError(null);
-      } catch (err) {
-        setError(String(err));
-      }
-    };
-    return (
-      <div className="new-project">
-        <input
-          className="input"
-          placeholder="New project name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              if (name.trim()) create();
-            }
-          }}
-          autoFocus
-        />
-        {error && <p className="error">{error}</p>}
-        <div className="form-actions">
-          <button type="button" onClick={() => setCreating(false)}>
-            Back
-          </button>
-          <button type="button" className="primary" disabled={!name.trim()} onClick={create}>
-            Create project
-          </button>
-        </div>
-      </div>
-    );
+  if (options.length === 0) {
+    return <p className="hint">No projects yet: create them in the Projects tab.</p>;
   }
 
   return (
     <div className="project-picker">
       <span className="swatch" style={{ background: current?.color ?? "var(--line)" }} />
-      <select
-        className="input"
-        value={value ?? ""}
-        onChange={(e) => {
-          if (e.target.value === NEW) setCreating(true);
-          else onChange(e.target.value || null);
-        }}
-      >
+      <select className="input" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
         <option value="" disabled>
           Choose a project…
         </option>
@@ -276,7 +226,6 @@ function ProjectPicker({
             {p.name}
           </option>
         ))}
-        <option value={NEW}>+ New project…</option>
       </select>
     </div>
   );

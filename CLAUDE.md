@@ -40,7 +40,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 1. **Automatic tracking**: active app, window title, browser URL, VS Code project. Pauses when idle, when the screen is locked, or when the computer sleeps.
 2. **Sessions with a readable summary**: each timeline block shows **what you did** in that slot: apps, sites and VS Code projects, grouped so it doesn't get fragmented (see §4).
 3. **Labels**: exactly **one project** (required) + optional description, on a whole session or on any dragged range. **One label per moment**: labels never overlap (enforced in `labels.rs`); a session can be split into consecutive labels, and a new label on a partly labeled session only covers the free part. Stored in `time_entries` (`source`: `session` | `range` | `manual`). **Manual activities** via "+ Add activity" (no timer).
-4. **Projects**: just a **name and a color** (no category, no description). Editable in the **Projects** tab: rename, recolor, archive (hidden from the picker, labels kept), delete (only if no label uses it). Can also be created inline while labeling.
+4. **Projects**: just a **name and a color** (no category, no description). Created and edited **only in the Projects tab** ("+" to add; rename, recolor, archive = hidden from the picker with labels kept, delete only if no label uses it). When labeling, projects can only be chosen.
 5. **Dashboard** for a period chosen by the user (see §6).
 6. **Import/export** of the app's data (see §7).
 7. **Sync** via Google Drive across computers (see §5).
@@ -322,7 +322,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 
 1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
 2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline to summarize any range; the panel shows the whole day when nothing is selected)
-3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (rename, color, archive, delete), manual activities. ← **done**
+3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (the only place to create/edit projects), manual activities. Raw events tab kept to inspect what is saved. ← **done**
 4. **Dashboard** with period selector.
 5. **Import/export**.
 6. **Google Drive sync**.
