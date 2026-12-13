@@ -1,12 +1,12 @@
 # Kairos
 
-A personal automatic time tracker inspired by Toggl Track (desktop). It records which app, website and VS Code project you are using, groups activity into **sessions** and shows what you did in each time slot. **Time entries** (`Project · description`) are created **by the user**, from sessions or manually. Runs on **macOS and Windows** (portable build too) and syncs data to **Google Drive**.
+A personal automatic time tracker inspired by Toggl Track (desktop), but **more automatic**: it records which app, website and VS Code project you are using, groups activity into **sessions** and shows what you did in each time slot. The user can **label** sessions or ranges with `Project · description`; adding an activity by hand (time away from the computer) is possible but secondary. Runs on **macOS and Windows** (portable build too) and syncs data to **Google Drive**.
 
 *Kairos* (Greek): the right moment, time as lived rather than measured.
 
 **Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
 
-> Status: **step 1 (tracker) and step 2 (timeline + session summary) implemented on macOS**; tracker still being validated. Windows code is written but not yet tested on a real machine.
+> Status: **steps 1–3 implemented on macOS** (tracker, timeline + session summary, labels + projects + manual activities); tracker still being validated. Windows code is written but not yet tested on a real machine.
 
 ---
 
@@ -18,6 +18,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop). It records 
 - **Explain every technical choice and trade-off to the user** in chat, in plain words.
 - **Automated tests** on critical parts: sync merge, sessions and summaries, domain/workspace extraction, import/export, tracker state machine.
 - **No automatic categorization**: the app shows what you did; the project is always assigned by the user.
+- **Activity first, labels second**: the UI gives most space to recorded activity. Labels are metadata on top of sessions; manual activities are a secondary feature (no timer).
 - **Recorded activity is never lost**:
   - `activity_events` is **always** saved, synced and exported, even if the user never creates an entry;
   - no automatic cleanup or expiry;
@@ -28,8 +29,9 @@ A personal automatic time tracker inspired by Toggl Track (desktop). It records 
 ## Usage flow
 
 1. The app tracks in the background; nothing to do.
-2. Whenever they want, the user opens the Calendar, clicks a session, reads its summary (§4) and assigns **project + description**: an entry is created.
-3. Unassigned sessions stay saved and show up in the dashboard as **"unassigned"**, with the full app / site / VS Code project breakdown.
+2. Whenever they want, the user opens the Timeline, clicks a session (or drags over a range), reads its summary (§4) and adds a **label: project + description**. Labeling a session that is still going on creates an *open* label that follows the session until it ends.
+3. Away from the computer (meeting, call): **"+ Add activity"** with from/to, project, description.
+4. Unlabeled sessions stay saved and show up as **"unlabeled"**, with the full app / site / VS Code project breakdown.
 
 ---
 
@@ -37,10 +39,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop). It records 
 
 1. **Automatic tracking**: active app, window title, browser URL, VS Code project. Pauses when idle, when the screen is locked, or when the computer sleeps.
 2. **Sessions with a readable summary**: each timeline block shows **what you did** in that slot: apps, sites and VS Code projects, grouped so it doesn't get fragmented (see §4).
-3. **Manual time entries**, created in three ways:
-   - "Create entry" on a session (pre-fills only start and end);
-   - start/stop timer;
-   - manual add.
+3. **Labels** (project + description) on a whole session or on any dragged range; several labels can split one session. Stored in `time_entries` (`source`: `session` | `range` | `manual`). **Manual activities** via "+ Add activity" (no timer).
 4. **Projects and categories**: e.g. project `robopack`, category `Work`, with a color.
 5. **Dashboard** for a period chosen by the user (see §6).
 6. **Import/export** of the app's data (see §7).
@@ -194,9 +193,9 @@ Shows **what happened** in the chosen period, with no analysis or advice.
 **Period selector:** Today · Last week · Last month · Custom (from/to).
 
 **Content:**
-- **Total active time** and **time covered by entries** (e.g. "32h active, 27h in entries");
-- **Time per project and category**, from entries;
-- **Time per day**: bars stacked by project, plus unassigned time;
+- **Total active time** and **time covered by labels** (e.g. "32h active, 27h labeled");
+- **Time per project and category**, from labels;
+- **Time per day**: bars stacked by project, plus unlabeled time;
 - **Apps, sites and VS Code projects**: the hierarchical summary of §4 over the whole period;
 - device filter (all, Mac, Windows).
 
@@ -239,10 +238,13 @@ CREATE TABLE projects (
   archived INTEGER DEFAULT 0, updated_at INTEGER NOT NULL, deleted INTEGER DEFAULT 0
 );
 
+-- Labels (UI name). A labeled time range on top of activity.
 CREATE TABLE time_entries (
   id TEXT PRIMARY KEY, project_id TEXT REFERENCES projects(id),
-  description TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER,  -- NULL = running timer
-  source TEXT,            -- 'manual' | 'timer' | 'session'
+  description TEXT, start_ms INTEGER NOT NULL,
+  end_ms INTEGER,         -- NULL = open label: follows the ongoing session until it ends
+                          -- (resolved and stored by get_labels via summary::open_label_end)
+  source TEXT,            -- 'session' | 'range' | 'manual'
   device_id TEXT, updated_at INTEGER NOT NULL, deleted INTEGER DEFAULT 0
 );
 
@@ -319,7 +321,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 
 1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
 2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline to summarize any range; the panel shows the whole day when nothing is selected)
-3. **Projects and entries**: CRUD, timer, "Create entry" from a session, List view.
+3. **Labels and projects**: label sessions/ranges, open labels following an ongoing session, projects created inline (auto color), manual activities. ← **done**
 4. **Dashboard** with period selector.
 5. **Import/export**.
 6. **Google Drive sync**.

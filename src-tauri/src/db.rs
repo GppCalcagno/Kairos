@@ -154,9 +154,201 @@ pub fn events_between(conn: &Connection, from_ms: i64, to_ms: i64) -> rusqlite::
     rows.collect()
 }
 
+// ---------- Projects ----------
+
+/// Colors given to new projects in turn (distinct from each other in light and dark).
+const PROJECT_COLORS: &[&str] = &[
+    "#3B82F6", "#10B981", "#A855F7", "#EF4444", "#EAB308", "#06B6D4", "#EC4899", "#84CC16", "#6366F1",
+    "#F97316",
+];
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub category: Option<String>,
+    pub color: String,
+}
+
+pub fn list_projects(conn: &Connection) -> rusqlite::Result<Vec<Project>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, category, color FROM projects
+         WHERE deleted = 0 AND archived = 0 ORDER BY name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Project { id: r.get(0)?, name: r.get(1)?, category: r.get(2)?, color: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
+/// Creates a project, or returns the existing one with the same name (case-insensitive).
+pub fn create_project(conn: &Connection, name: &str, category: Option<&str>) -> rusqlite::Result<Project> {
+    let name = name.trim();
+    let category = category.map(str::trim).filter(|c| !c.is_empty());
+    if let Some(p) = list_projects(conn)?.into_iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+        return Ok(p);
+    }
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))?;
+    let color = PROJECT_COLORS[count as usize % PROJECT_COLORS.len()].to_string();
+    let p = Project { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), category: category.map(str::to_string), color };
+    conn.execute(
+        "INSERT INTO projects (id, name, category, color, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![p.id, p.name, p.category, p.color, now_ms()],
+    )?;
+    Ok(p)
+}
+
+// ---------- Labels (table `time_entries`) ----------
+// A label is a time range with a project and/or description. It is a layer on top
+// of activity and never touches `activity_events`. `end_ms = NULL` means "follows
+// the ongoing session until it ends" (resolved in `summary::open_label_end`).
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+pub struct Label {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub description: Option<String>,
+    pub start_ms: i64,
+    pub end_ms: Option<i64>,
+    /// 'session' | 'range' | 'manual'
+    pub source: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct LabelInput {
+    pub id: Option<String>,
+    pub project_id: Option<String>,
+    pub description: Option<String>,
+    pub start_ms: i64,
+    pub end_ms: Option<i64>,
+    pub source: String,
+}
+
+fn label_from_row(r: &rusqlite::Row) -> rusqlite::Result<Label> {
+    Ok(Label {
+        id: r.get(0)?,
+        project_id: r.get(1)?,
+        description: r.get(2)?,
+        start_ms: r.get(3)?,
+        end_ms: r.get(4)?,
+        source: r.get(5)?,
+    })
+}
+
+const LABEL_COLUMNS: &str = "id, project_id, description, start_ms, end_ms, source";
+
+/// Labels overlapping [from, to), oldest first. Open labels (end NULL) are included.
+pub fn labels_between(conn: &Connection, from_ms: i64, to_ms: i64) -> rusqlite::Result<Vec<Label>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {LABEL_COLUMNS} FROM time_entries
+         WHERE deleted = 0 AND start_ms < ?2 AND (end_ms IS NULL OR end_ms > ?1) ORDER BY start_ms"
+    ))?;
+    let rows = stmt.query_map(params![from_ms, to_ms], label_from_row)?;
+    rows.collect()
+}
+
+pub fn open_labels(conn: &Connection) -> rusqlite::Result<Vec<Label>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {LABEL_COLUMNS} FROM time_entries WHERE deleted = 0 AND end_ms IS NULL"
+    ))?;
+    let rows = stmt.query_map([], label_from_row)?;
+    rows.collect()
+}
+
+pub fn set_label_end(conn: &Connection, id: &str, end_ms: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE time_entries SET end_ms = MAX(start_ms, ?2), updated_at = ?3 WHERE id = ?1",
+        params![id, end_ms, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// Creates (no id) or updates a label. Returns its id.
+pub fn save_label(conn: &Connection, input: &LabelInput, device_id: &str) -> Result<String, String> {
+    let description = input.description.as_deref().map(str::trim).filter(|d| !d.is_empty());
+    if input.project_id.is_none() && description.is_none() {
+        return Err("A label needs a project or a description.".into());
+    }
+    if input.end_ms.is_some_and(|e| e <= input.start_ms) {
+        return Err("The end must be after the start.".into());
+    }
+    let now = now_ms();
+    let id = match &input.id {
+        Some(id) => {
+            conn.execute(
+                "UPDATE time_entries SET project_id = ?2, description = ?3, start_ms = ?4, end_ms = ?5, updated_at = ?6
+                 WHERE id = ?1",
+                params![id, input.project_id, description, input.start_ms, input.end_ms, now],
+            )
+            .map_err(|e| e.to_string())?;
+            id.clone()
+        }
+        None => {
+            let id = uuid::Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT INTO time_entries (id, project_id, description, start_ms, end_ms, source, device_id, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, input.project_id, description, input.start_ms, input.end_ms, input.source, device_id, now],
+            )
+            .map_err(|e| e.to_string())?;
+            id
+        }
+    };
+    Ok(id)
+}
+
+/// Soft delete (tombstone), so the deletion can be synced.
+pub fn delete_label(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE time_entries SET deleted = 1, updated_at = ?2 WHERE id = ?1",
+        params![id, now_ms()],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projects_are_unique_by_name_and_get_colors() {
+        let c = mem();
+        let a = create_project(&c, " robopack ", Some("Work")).unwrap();
+        let b = create_project(&c, "Robopack", None).unwrap();
+        assert_eq!(a, b);
+        let p = create_project(&c, "peppos.dev", Some("")).unwrap();
+        assert_ne!(a.color, p.color);
+        assert_eq!(p.category, None);
+        let names: Vec<String> = list_projects(&c).unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, vec!["peppos.dev", "robopack"]);
+    }
+
+    #[test]
+    fn labels_crud_and_validation() {
+        let c = mem();
+        let input = |id: Option<String>, end: Option<i64>, desc: &str| LabelInput {
+            id,
+            project_id: None,
+            description: Some(desc.into()),
+            start_ms: 1000,
+            end_ms: end,
+            source: "range".into(),
+        };
+        assert!(save_label(&c, &input(None, Some(2000), "  "), "d").is_err()); // nothing to save
+        assert!(save_label(&c, &input(None, Some(500), "x"), "d").is_err()); // end before start
+        let id = save_label(&c, &input(None, Some(5000), "PLC refactor"), "d").unwrap();
+        assert_eq!(labels_between(&c, 0, 10_000).unwrap()[0].description.as_deref(), Some("PLC refactor"));
+        save_label(&c, &input(Some(id.clone()), None, "PLC refactor v2"), "d").unwrap();
+        assert_eq!(open_labels(&c).unwrap().len(), 1);
+        assert_eq!(labels_between(&c, 900_000, 1_000_000).unwrap().len(), 1); // open: reaches forward
+        set_label_end(&c, &id, 9000).unwrap();
+        assert!(open_labels(&c).unwrap().is_empty());
+        delete_label(&c, &id).unwrap();
+        assert!(labels_between(&c, 0, 10_000).unwrap().is_empty());
+        // The tombstone is still there (for sync).
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM time_entries", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+    }
 
     fn mem() -> Connection {
         let c = Connection::open_in_memory().unwrap();

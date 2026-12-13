@@ -99,7 +99,8 @@ pub fn summarize(events: &[EventRow], from: i64, to: i64) -> Summary {
     let active_ms: i64 = events.iter().map(|e| e.end_ms - e.start_ms).sum();
 
     // app → (total ms, context → ms, context kind)
-    let mut apps: HashMap<&str, (i64, HashMap<&str, i64>, Option<&str>)> = HashMap::new();
+    type AppAcc<'a> = (i64, HashMap<&'a str, i64>, Option<&'a str>);
+    let mut apps: HashMap<&str, AppAcc> = HashMap::new();
     for e in &events {
         let ms = e.end_ms - e.start_ms;
         let entry = apps.entry(e.app.as_str()).or_default();
@@ -197,7 +198,7 @@ fn headline(apps: &[Item], active_ms: i64) -> String {
             parts.push((label, c.ms));
         }
     }
-    parts.sort_by(|a, b| b.1.cmp(&a.1));
+    parts.sort_by_key(|p| std::cmp::Reverse(p.1));
     parts
         .into_iter()
         .enumerate()
@@ -206,6 +207,20 @@ fn headline(apps: &[Item], active_ms: i64) -> String {
         .map(|(_, (label, _))| label)
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// End of an open label (one created on a session that was still going on).
+/// `sessions` must be computed from the label start to now. The label follows
+/// the session that begins at (or within a gap of) its start. Returns the end
+/// and whether the session is over, i.e. the end can be stored for good.
+pub fn open_label_end(label_start: i64, sessions: &[Session], now: i64) -> (i64, bool) {
+    match sessions
+        .iter()
+        .find(|s| s.end_ms >= label_start && s.start_ms - label_start <= SESSION_GAP_MS)
+    {
+        Some(s) => (s.end_ms, now - s.end_ms > SESSION_GAP_MS),
+        None => (label_start, now - label_start > SESSION_GAP_MS),
+    }
 }
 
 #[cfg(test)]
@@ -320,6 +335,23 @@ mod tests {
         let s = summarize(&evs, 0, 31 * MIN);
         assert!(s.apps[0].children.is_empty());
         assert_eq!(s.headline, "Chrome");
+    }
+
+    #[test]
+    fn open_label_follows_its_session() {
+        let evs = vec![ev(0, 30, "VS Code", ws("robopack")), ev(32, 50, "Chrome", site("github.com"))];
+        // Still working at minute 51: the label reaches the last activity, not closed yet.
+        let s = sessions(&evs, 0, 51 * MIN);
+        assert_eq!(open_label_end(0, &s, 51 * MIN), (50 * MIN, false));
+        // At minute 60 the session is over (10 min without activity): close it at 50.
+        assert_eq!(open_label_end(0, &s, 60 * MIN), (50 * MIN, true));
+        // A later session does not extend the label.
+        let evs2 = [evs.clone(), vec![ev(70, 80, "Telegram", None)]].concat();
+        let s2 = sessions(&evs2, 0, 81 * MIN);
+        assert_eq!(open_label_end(0, &s2, 81 * MIN), (50 * MIN, true));
+        // No activity at all after the start.
+        assert_eq!(open_label_end(100 * MIN, &[], 101 * MIN), (100 * MIN, false));
+        assert_eq!(open_label_end(100 * MIN, &[], 120 * MIN), (100 * MIN, true));
     }
 
     #[test]

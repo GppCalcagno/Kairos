@@ -1,4 +1,5 @@
 // Right-hand panel: "what did I do in this time slot" (CLAUDE.md §4).
+import type { ReactNode } from "react";
 import type { Summary, SummaryItem } from "../lib/api";
 import { fmtClock, fmtDuration } from "../lib/format";
 
@@ -8,13 +9,17 @@ type Props = {
   summary: Summary | null;
   /** True for a whole day: show the first–last activity instead of 00:00–00:00. */
   wholeRange?: boolean;
+  /** Time covered by labels, shown next to the active time. */
+  labeledMs?: number;
   onClear?: () => void;
+  /** Label editor / add-activity form, shown above the activity breakdown. */
+  children?: ReactNode;
 };
 
 const spanFrom = (s: Summary, whole?: boolean) => (whole && s.first_ms !== null ? s.first_ms : s.start_ms);
 const spanTo = (s: Summary, whole?: boolean) => (whole && s.last_ms !== null ? s.last_ms : s.end_ms);
 
-export function SummaryPanel({ label, summary, wholeRange, onClear }: Props) {
+export function SummaryPanel({ label, summary, wholeRange, labeledMs, onClear, children }: Props) {
   return (
     <aside className="panel">
       <div className="panel-head">
@@ -35,6 +40,7 @@ export function SummaryPanel({ label, summary, wholeRange, onClear }: Props) {
             <div className="meta">
               <strong>{fmtDuration(summary.active_ms)}</strong> active
               {summary.switches > 0 && <> · {summary.switches} app switches</>}
+              {labeledMs !== undefined && labeledMs > 0 && <> · {fmtDuration(labeledMs)} labeled</>}
             </div>
             {summary.headline && (
               <p className="headline">
@@ -45,6 +51,9 @@ export function SummaryPanel({ label, summary, wholeRange, onClear }: Props) {
         )}
       </div>
 
+      {children}
+
+      {summary && summary.apps.length > 0 && <div className="section-title">What you did</div>}
       {summary && summary.apps.length > 0 ? (
         <ul className="tree">
           {summary.apps.map((app) => (
@@ -66,9 +75,6 @@ export function SummaryPanel({ label, summary, wholeRange, onClear }: Props) {
         <p className="empty">No activity recorded here.</p>
       )}
 
-      <button className="primary" disabled title="Time entries come in the next step">
-        Create entry
-      </button>
     </aside>
   );
 }

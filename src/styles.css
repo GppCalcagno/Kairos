@@ -103,11 +103,11 @@ button.link { background: none; border: none; box-shadow: none; padding: 0; colo
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .timeline-head {
-  position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: 56px 168px 1fr;
-  background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 12px 7px 68px; background: var(--panel); border-bottom: 1px solid var(--line);
   font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint);
 }
-.timeline-head span { padding: 8px 12px; }
+button.small { font-size: 12px; padding: 3px 10px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text); }
 .timeline { position: relative; display: grid; grid-template-columns: 56px 1fr; }
 .gutter { position: relative; }
 .hour-label {
@@ -115,24 +115,31 @@ button.link { background: none; border: none; box-shadow: none; padding: 0; colo
   font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums;
 }
 .canvas { position: relative; cursor: crosshair; user-select: none; }
-.canvas::before {
-  /* divider between the Activity column and the Entries area */
-  content: ""; position: absolute; top: 0; bottom: 0; left: 168px; border-left: 1px dashed var(--line);
-}
 .hour-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line-soft); }
 
-.session {
-  position: absolute; left: 8px; width: 152px; z-index: 2;
-  background: var(--accent-soft); border: 1px solid var(--accent-line); border-left: 3px solid var(--accent);
-  border-radius: 6px; padding: 3px 7px; overflow: hidden; cursor: pointer;
-  display: flex; flex-direction: column; gap: 1px;
-  transition: box-shadow 0.15s, transform 0.15s;
+/* Label rail: exact labeled ranges, in project color. */
+.rail { position: absolute; left: 6px; width: 5px; border-radius: 3px; z-index: 2; }
+
+.block {
+  position: absolute; left: 18px; right: 14px; z-index: 2;
+  border-radius: 7px; padding: 3px 10px; overflow: hidden; cursor: pointer;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  transition: box-shadow 0.15s;
 }
-.session:hover { box-shadow: var(--shadow); }
-.session.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
-.session.selected .session-meta { color: rgba(255, 255, 255, 0.85); }
-.session-title { font-size: 12px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-meta { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.block:hover { box-shadow: var(--shadow); }
+.block-title { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-meta { font-size: 11.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session.unlabeled { background: var(--bg); border: 1px solid var(--line); border-left: 3px solid var(--faint); }
+.session.unlabeled .block-title { color: var(--muted); }
+.session.labeled {
+  background: color-mix(in srgb, var(--c) 14%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); border-left: 3px solid var(--c);
+}
+.block.selected { box-shadow: 0 0 0 2px var(--accent); }
+.block.manual {
+  z-index: 1; background: color-mix(in srgb, var(--c) 7%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--c) 60%, transparent);
+}
 
 .range {
   position: absolute; left: 0; right: 0; z-index: 1;
@@ -178,7 +185,34 @@ button.link { background: none; border: none; box-shadow: none; padding: 0; colo
 .row.strong .bar span { background: var(--accent); }
 .tree ul .row .bar { height: 2px; }
 .empty { color: var(--muted); margin: 0; }
-.panel .primary { margin-top: auto; width: 100%; padding: 8px; }
+.panel > .hint { margin: 0; }
+
+/* ---------- Labels and forms (panel) ---------- */
+.section-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); margin-bottom: -4px; }
+.labels { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.labels .section-title { margin-bottom: 0; }
+.label-item { display: flex; align-items: center; gap: 10px; }
+.label-text { flex: 1; min-width: 0; }
+.label-main { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.label-form, .new-project { display: flex; flex-direction: column; gap: 8px; }
+.input {
+  width: 100%; font: inherit; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; outline: none;
+}
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+select.input { appearance: none; cursor: pointer; }
+.project-picker { position: relative; display: flex; align-items: center; }
+.project-picker .swatch { position: absolute; left: 10px; pointer-events: none; }
+.project-picker select { padding-left: 28px; }
+.time-row { display: flex; gap: 8px; }
+.time-row label { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.hint { font-size: 12px; color: var(--muted); margin: 0; }
+.error { font-size: 12px; color: #dc2626; margin: 0; }
+button.link.danger { color: var(--faint); }
+button.link.danger:hover { color: #dc2626; }
 
 /* ---------- Raw events ---------- */
 .raw-view { height: 100%; overflow-y: auto; }

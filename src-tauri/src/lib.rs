@@ -58,6 +58,80 @@ fn get_summary(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<summa
 }
 
 #[tauri::command]
+fn list_projects(state: State<AppState>) -> Result<Vec<db::Project>, String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::list_projects(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_project(state: State<AppState>, name: String, category: Option<String>) -> Result<db::Project, String> {
+    if name.trim().is_empty() {
+        return Err("The project needs a name.".into());
+    }
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::create_project(&conn, &name, category.as_deref()).map_err(|e| e.to_string())
+}
+
+/// A label as the UI sees it: open labels get their current end and `open: true`.
+#[derive(Serialize)]
+struct LabelView {
+    id: String,
+    project_id: Option<String>,
+    description: Option<String>,
+    start_ms: i64,
+    end_ms: i64,
+    open: bool,
+    source: String,
+}
+
+#[tauri::command]
+fn get_labels(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<LabelView>, String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let now = db::now_ms();
+    // Open labels follow their session: store the end once the session is over.
+    let mut open_ends = std::collections::HashMap::new();
+    for l in db::open_labels(&conn).map_err(|e| e.to_string())? {
+        let events = db::events_between(&conn, l.start_ms, now + 1).map_err(|e| e.to_string())?;
+        let sessions = summary::sessions(&events, l.start_ms, now + 1);
+        let (end, closed) = summary::open_label_end(l.start_ms, &sessions, now);
+        if closed {
+            db::set_label_end(&conn, &l.id, end).map_err(|e| e.to_string())?;
+        } else {
+            open_ends.insert(l.id, end);
+        }
+    }
+    let labels = db::labels_between(&conn, from_ms, to_ms).map_err(|e| e.to_string())?;
+    Ok(labels
+        .into_iter()
+        .map(|l| {
+            let open_end = open_ends.get(&l.id).copied();
+            LabelView {
+                end_ms: l.end_ms.or(open_end).unwrap_or(l.start_ms),
+                open: open_end.is_some(),
+                id: l.id,
+                project_id: l.project_id,
+                description: l.description,
+                start_ms: l.start_ms,
+                source: l.source,
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn save_label(state: State<AppState>, label: db::LabelInput) -> Result<String, String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let device = db::device_id(&conn).map_err(|e| e.to_string())?;
+    db::save_label(&conn, &label, &device)
+}
+
+#[tauri::command]
+fn delete_label(state: State<AppState>, id: String) -> Result<(), String> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::delete_label(&conn, &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn request_screen_recording() -> bool {
     tracker::platform::request_screen_recording()
 }
@@ -150,6 +224,11 @@ pub fn run() {
             get_events,
             get_sessions,
             get_summary,
+            list_projects,
+            create_project,
+            get_labels,
+            save_label,
+            delete_label,
             request_screen_recording
         ])
         .build(tauri::generate_context!())
