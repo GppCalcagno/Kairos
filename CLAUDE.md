@@ -6,7 +6,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 
 **Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
 
-> Status: **steps 1–4 and 6 (sync) implemented on macOS** (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows code is written but not yet tested on a real machine.
+> Status: **steps 1–4 and 6 (sync) implemented; installed and running daily on the user's Mac** (`/Applications/Kairos.app`) (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows code is written but not yet tested on a real machine.
 
 ---
 
@@ -361,7 +361,8 @@ tg_tracker/                  # repo folder (name chosen by the user)
 
 ### macOS permissions during development
 - With `npm run tauri dev` launched from the VS Code terminal, macOS attributes permissions to **VS Code** (verified): grant "Screen Recording" and "Automation" to VS Code. Restart the app after granting.
-- For daily use, sign the app with a **self-signed certificate** created in Keychain Access: the signing identity stays the same across builds, so macOS doesn't revoke permissions on every update. Free, no Apple Developer account. Then remove the permissions from VS Code.
+- **Daily use = the installed app**, built and installed with **`./scripts/mac-install.sh`** (run it again for every update). It signs `Kairos.app` with a local self-signed certificate **"Kairos Local Signing"** kept in a dedicated keychain `kairos-signing.keychain-db` (random password in `~/.config/kairos-signing/`, so no login-password prompts), then copies it to `/Applications` and opens it. A stable signature keeps the Screen Recording / Automation permissions across updates. Signed builds use the hardened runtime, so `src-tauri/Entitlements.plist` grants `com.apple.security.automation.apple-events` (needed to read browser URLs).
+- The installed app (`dev.peppos.kairos`, Drive folder `Kairos`) and `npm run tauri dev` (`…-dev`, `Kairos-dev`) have separate data, keychain entries and Drive folders; running both tracks twice into separate databases. The user's data was copied from the dev DB to the installed one on 2026-12-14 (sync state reset).
 
 ### Validating each step
 - Step 1 (tracker) needs a **manual checklist per OS**, completed on Mac **and** Windows before step 2 is considered done:

@@ -129,6 +129,8 @@ cd src-tauri && cargo test
 
 On macOS in development, grant *Screen Recording* and *Automation* to the terminal or editor you launch it from.
 
+To build, sign and install your own copy on a Mac, run `./scripts/mac-install.sh`: it creates a local self-signed certificate (once), so macOS keeps the permissions across updates. For Google Drive sync, put your own OAuth client in a git-ignored `.env.google` (`KAIROS_GOOGLE_CLIENT_ID=…`, `KAIROS_GOOGLE_CLIENT_SECRET=…`).
+
 ---
 
 ## 🗺️ Roadmap
