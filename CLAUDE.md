@@ -6,7 +6,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 
 **Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
 
-> Status: **steps 1–4 and 6 (sync) implemented; installed and running daily on the user's Mac** (`/Applications/Kairos.app`) (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows code is written but not yet tested on a real machine.
+> Status: **steps 1–4 and 6 (sync) implemented; installed and running daily on the user's Mac** (`/Applications/Kairos.app`) (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows: the CI portable build runs on the user's work PC (2026-12-14, first check OK); the detailed Windows checklist (§12) is still open.
 
 ---
 
@@ -332,6 +332,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 5. **Import/export**.
 6. **Google Drive sync**. ← **implemented**, to be tested with the user's Google Cloud OAuth client
 7. **Polish**: notification when back from idle, more settings (idle limits, session gap). *(Settings tab with "Start at login" already done.)*
+   - **Timeline zoom**: zoom into the timeline to see the detail of each session (requested 2026-12-14).
 
 ---
 
