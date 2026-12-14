@@ -29,6 +29,13 @@ pub fn is_screen_locked() -> bool {
     }
 }
 
+/// True when the PC runs on battery (AC line offline).
+pub fn on_battery() -> bool {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut status: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+    unsafe { GetSystemPowerStatus(&mut status) != 0 && status.ACLineStatus == 0 }
+}
+
 pub fn screen_recording_granted() -> bool {
     true
 }

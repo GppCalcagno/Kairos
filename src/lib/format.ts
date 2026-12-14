@@ -84,3 +84,18 @@ export function dayBounds(first: Date, last: Date): number[] {
   }
   return out;
 }
+
+/** Run `fn` every `ms`, but not while the window is hidden (saves battery). */
+export function everyWhileVisible(fn: () => void, ms: number): () => void {
+  const t = setInterval(() => {
+    if (!document.hidden) fn();
+  }, ms);
+  const onShow = () => {
+    if (!document.hidden) fn();
+  };
+  document.addEventListener("visibilitychange", onShow);
+  return () => {
+    clearInterval(t);
+    document.removeEventListener("visibilitychange", onShow);
+  };
+}

@@ -325,3 +325,19 @@ button.switch.on { background: var(--accent); }
 button.switch.on span { left: 19px; }
 .devices { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .device { display: flex; justify-content: space-between; gap: 12px; }
+
+/* ---------- Advanced settings ---------- */
+details.advanced { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.advanced > summary {
+  cursor: pointer; list-style: none; font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--muted); padding: 6px 0;
+}
+details.advanced > summary::before { content: "▸ "; color: var(--faint); }
+details.advanced[open] > summary::before { content: "▾ "; }
+.setting-block { padding: 12px 0; border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 6px; }
+.setting-block:last-child { border-bottom: none; }
+.interval-tabs { align-self: flex-start; margin: 4px 0; }
+.raw-nav { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.raw-nav span { font-weight: 600; margin-left: 4px; }
+.setting-block .raw-view { height: auto; max-height: 420px; }
+.setting-block .raw-view section { box-shadow: none; }

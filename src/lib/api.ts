@@ -10,6 +10,9 @@ export type TrackerStatus = {
   title: string | null;
   since_ms: number | null;
   idle_s: number;
+  /** Seconds until the next look, after the adaptive rules. */
+  interval_s: number;
+  on_battery: boolean;
 };
 
 export type StatusReply = {
@@ -132,6 +135,8 @@ export const api = {
   deleteLabel: (id: string) => invoke<void>("delete_label", { id }),
   /** `bounds`: local midnights, N days → N+1 values. */
   dashboard: (bounds: number[]) => invoke<Dashboard>("get_dashboard", { bounds }),
+  getTrackingInterval: () => invoke<number>("get_tracking_interval"),
+  setTrackingInterval: (seconds: number) => invoke<void>("set_tracking_interval", { seconds }),
   getAutostart: () => invoke<AutostartReply>("get_autostart"),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   syncStatus: () => invoke<SyncStatus>("get_sync_status"),

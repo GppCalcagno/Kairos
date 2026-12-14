@@ -1,7 +1,7 @@
 // Raw activity events of a day: for checking that the tracker records the right things.
 import { useEffect, useState } from "react";
 import { api, type EventRow } from "../lib/api";
-import { fmtClockSeconds, fmtDuration, isToday, nextDay } from "../lib/format";
+import { everyWhileVisible, fmtClockSeconds, fmtDuration, isToday, nextDay } from "../lib/format";
 
 export function RawEvents({ day }: { day: Date }) {
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -12,17 +12,17 @@ export function RawEvents({ day }: { day: Date }) {
     let alive = true;
     const load = () => api.events(from, to).then((e) => alive && setEvents(e));
     load();
-    const t = isToday(day) ? setInterval(load, 3000) : undefined;
+    const stop = isToday(day) ? everyWhileVisible(load, 5000) : undefined;
     return () => {
       alive = false;
-      if (t) clearInterval(t);
+      stop?.();
     };
   }, [from, to, day]);
 
   return (
     <div className="raw-view">
       <section>
-        <h2>Recorded events ({events.length})</h2>
+        <h2>{events.length} events</h2>
         <table className="events">
           <thead>
             <tr>

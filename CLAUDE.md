@@ -63,6 +63,7 @@ Out of scope: automatic categorization, analysis/insights inside the app, Toggl 
 | Domain from URL | `psl` crate (Public Suffix List) | `old.reddit.com` / `www.reddit.com` → `reddit.com`, `support.industry.siemens.com` → `siemens.com`. |
 | Idle | `user-idle` | Seconds since last input. |
 | Screen lock and sleep | checked on every poll (see §9) | Otherwise time with a locked screen would be counted. |
+| Battery | adaptive polling, batched DB writes, smart sync, UI polling paused while the window is hidden (`everyWhileVisible`) | Measured: ~0.5% of one core before the optimization. |
 | Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. Start at login is on by default in installed builds (toggle in Settings); the login item passes `--hidden`, so Kairos starts silently in the menu bar / tray. The window is created hidden (`tauri.conf.json`) and shown at normal launches. |
 | Google token | `keyring` | macOS Keychain / Windows Credential Manager. |
 | Charts | plain HTML/CSS (no chart library) | Only bars and lists are needed; CSS keeps them light and fully styled. Follow the data-viz rules: validated palette, thin marks, 2px gaps in stacks, 4px rounded ends, recessive grid, hover tooltips, a name next to every color. |
@@ -96,8 +97,8 @@ Out of scope: automatic categorization, analysis/insights inside the app, Toggl 
 ```
 
 **Tracker flow** (`src-tauri/src/tracker/mod.rs`):
-1. Every 2 seconds read the foreground window and compute its **context**: site domain for browsers, workspace name for VS Code / Cursor (see §4).
-2. If app and context are unchanged, **extend** the current event (*heartbeat*); otherwise start a new one, contiguous with the previous. A few hundred rows per day.
+1. At an **adaptive interval** read the foreground window and compute its **context**: site domain for browsers, workspace name for VS Code / Cursor (see §4). Interval: the user's choice **2 / 5 / 10 s** (Settings → Advanced, default 2); on battery at least 4 s; away (no input ≥ 60 s), locked or no window: 10 s (`tracker::next_interval_s`, tested). The sleep-detection gap scales with the interval (`gap_limit_ms`). The browser URL is re-read only when the tab title changes (or every 60 s).
+2. If app and context are unchanged, **extend** the current event (*heartbeat*) in memory; otherwise start a new one, contiguous with the previous. The open event is **written to SQLite every 30 s** and at every change/pause/quit (`flush` on tray Quit and `RunEvent::Exit`). A few hundred rows per day.
 3. **Automatic pause** when:
    - idle for more than 5 minutes: the event end is **back-dated** to the last input;
    - screen locked (also when the lock screen app — `loginwindow` / `LockApp` — is in front);
@@ -157,7 +158,9 @@ My Drive/Kairos/
 └── activity-<deviceId>-<YYYY-MM-DD>.json.gz # one UTC day of that computer's activity
 ```
 
-**Algorithm** (`sync/mod.rs`, every 5 min + at start + after connecting + "Sync now"):
+**Schedule** (`sync/mod.rs`): at start, after connecting, on "Sync now", 1 minute after a local change (label/project commands call `sync.changed()`), and otherwise every **15 min (30 on battery)** measured on the wall clock, so it also syncs right after the computer wakes. The thread ticks every 60 s without network.
+
+**Algorithm:**
 1. List the folder; download only files of **other** devices whose `modifiedTime` changed since last seen (`sync_seen` setting), state files first.
 2. Merge (`sync/merge.rs`, tested): projects and labels by `id`, **last-write-wins** on `updated_at` (SQL upsert `WHERE excluded.updated_at > …`); activity events inserted, or extended if the end grew. A device never imports its own activity.
 3. Upload this device's full `state-<me>.json` and the activity days changed since the last sync (`sync_activity_since`).
@@ -344,6 +347,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
   - a VM on the Mac (Parallels or UTM with Windows 11 ARM): fine for development, but browser URLs and screen lock must still be checked on a real PC before daily use.
 - Claude Code on **both** machines, same repo and same CLAUDE.md. On Windows: `git pull`, test, fix Windows-specific issues there.
 - Run in development: `npm run tauri dev`. Rust tests: `cd src-tauri && cargo test`.
+- UI tabs: Timeline · Dashboard · Projects · Settings. **Raw events** live in Settings → *Advanced settings* (collapsible), with the tracking interval and the data folder.
 
 ### CI (GitHub Actions) — free plan, minutes are scarce
 - The user has the **free GitHub plan**: Actions minutes are limited, macOS minutes cost ~10x and Windows ~2x. **Never push on your own: push only when the user says so.** Until then work locally: commit as often as useful, run `cargo test` locally.

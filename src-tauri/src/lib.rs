@@ -19,6 +19,7 @@ struct AppState {
     status: Arc<Mutex<tracker::Status>>,
     data_dir: PathBuf,
     sync: sync::Sync,
+    tracker: tracker::Tracker,
 }
 
 #[derive(Serialize)]
@@ -77,25 +78,41 @@ fn project_colors() -> Vec<&'static str> {
 #[tauri::command]
 fn create_project(state: State<AppState>, name: String) -> Result<db::Project, String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    db::create_project(&conn, &name)
+    let result = db::create_project(&conn, &name);
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 #[tauri::command]
 fn update_project(state: State<AppState>, id: String, name: String, color: String) -> Result<(), String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    db::update_project(&conn, &id, &name, &color)
+    let result = db::update_project(&conn, &id, &name, &color);
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 #[tauri::command]
 fn set_project_archived(state: State<AppState>, id: String, archived: bool) -> Result<(), String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    db::set_project_archived(&conn, &id, archived).map_err(|e| e.to_string())
+    let result = db::set_project_archived(&conn, &id, archived).map_err(|e| e.to_string());
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 #[tauri::command]
 fn delete_project(state: State<AppState>, id: String) -> Result<(), String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    db::delete_project(&conn, &id)
+    let result = db::delete_project(&conn, &id);
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 // ---------- Labels ----------
@@ -110,25 +127,41 @@ fn get_labels(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<la
 fn create_label(state: State<AppState>, label: labels::NewLabel) -> Result<String, String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let device = db::device_id(&conn).map_err(|e| e.to_string())?;
-    labels::create(&conn, &label, &device, db::now_ms())
+    let result = labels::create(&conn, &label, &device, db::now_ms());
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 #[tauri::command]
 fn update_label(state: State<AppState>, id: String, project_id: String, description: Option<String>) -> Result<(), String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    labels::update_text(&conn, &id, &project_id, description.as_deref())
+    let result = labels::update_text(&conn, &id, &project_id, description.as_deref());
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 #[tauri::command]
 fn end_label_now(state: State<AppState>, id: String) -> Result<(), String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    labels::end_now(&conn, &id, db::now_ms())
+    let result = labels::end_now(&conn, &id, db::now_ms());
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 #[tauri::command]
 fn delete_label(state: State<AppState>, id: String) -> Result<(), String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    db::delete_label(&conn, &id).map_err(|e| e.to_string())
+    let result = db::delete_label(&conn, &id).map_err(|e| e.to_string());
+    if result.is_ok() {
+        state.sync.changed();
+    }
+    result
 }
 
 /// Dashboard for a period. `bounds`: local midnights, N days → N+1 values.
@@ -142,6 +175,18 @@ fn get_dashboard(state: State<AppState>, bounds: Vec<i64>) -> Result<dashboard::
     let events = db::events_between(&conn, from, to).map_err(|e| e.to_string())?;
     let labels = labels::list(&conn, from, to, db::now_ms())?;
     Ok(dashboard::build(&events, &labels, &bounds))
+}
+
+// ---------- Tracking interval ----------
+
+#[tauri::command]
+fn get_tracking_interval(state: State<AppState>) -> u64 {
+    state.tracker.interval_s()
+}
+
+#[tauri::command]
+fn set_tracking_interval(state: State<AppState>, seconds: u64) -> Result<(), String> {
+    state.tracker.set_interval_s(seconds)
 }
 
 // ---------- Google Drive sync ----------
@@ -250,9 +295,9 @@ pub fn run() {
                 state: "starting".into(),
                 ..Default::default()
             }));
-            tracker::spawn(db.clone(), status.clone());
+            let tracker = tracker::spawn(db.clone(), status.clone());
             let sync = sync::spawn(db.clone());
-            app.manage(AppState { db, status, data_dir: dir, sync });
+            app.manage(AppState { db, status, data_dir: dir, sync, tracker });
 
             // Menu bar / system tray icon: the app keeps tracking when the window is closed.
             let open = MenuItem::with_id(app, "open", "Open Kairos", true, None::<&str>)?;
@@ -271,7 +316,11 @@ pub fn run() {
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main_window(app),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        // Save the open activity event before quitting.
+                        app.state::<AppState>().tracker.flush();
+                        app.exit(0)
+                    }
                     _ => {}
                 })
                 .build(app)?;
@@ -310,6 +359,8 @@ pub fn run() {
             delete_label,
             get_dashboard,
             get_sync_status,
+            get_tracking_interval,
+            set_tracking_interval,
             sync_connect,
             sync_now,
             sync_disconnect,
@@ -322,6 +373,12 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let RunEvent::Reopen { .. } = event {
                 show_main_window(app);
+            }
+            // Quitting by any route (Cmd+Q, logout, shutdown): save the open event.
+            if let RunEvent::Exit = event
+                && let Some(state) = app.try_state::<AppState>()
+            {
+                state.tracker.flush();
             }
             let _ = (app, event);
         });

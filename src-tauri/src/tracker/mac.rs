@@ -9,6 +9,26 @@ use core_foundation::string::CFString;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOPSCopyPowerSourcesInfo() -> core_foundation::base::CFTypeRef;
+    fn IOPSGetProvidingPowerSourceType(snapshot: core_foundation::base::CFTypeRef) -> core_foundation::string::CFStringRef;
+}
+
+/// True when the Mac runs on battery (not plugged in).
+pub fn on_battery() -> bool {
+    unsafe {
+        let snapshot = IOPSCopyPowerSourcesInfo();
+        if snapshot.is_null() {
+            return false;
+        }
+        let kind = IOPSGetProvidingPowerSourceType(snapshot);
+        let battery = !kind.is_null() && CFString::wrap_under_get_rule(kind) == "Battery Power";
+        core_foundation::base::CFRelease(snapshot);
+        battery
+    }
+}
+
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;

@@ -1,25 +1,41 @@
-// App settings. For now: start at login, and where the data lives.
+// App settings: start at login, sync, and advanced options (tracking interval,
+// data folder, raw events).
 import { useEffect, useState } from "react";
-import { api, type AutostartReply, type SyncStatus } from "../lib/api";
-import { fmtClock, fmtDate, isToday } from "../lib/format";
+import { api, type AutostartReply, type SyncStatus, type TrackerStatus } from "../lib/api";
+import { everyWhileVisible, fmtClock, fmtDate, fmtDay, isToday, nextDay, prevDay, startOfDay } from "../lib/format";
+import { RawEvents } from "./RawEvents";
+
+const INTERVALS: { s: number; label: string; note: string }[] = [
+  { s: 2, label: "2 s", note: "Most precise. App switches are noticed within 2 seconds. Default." },
+  { s: 5, label: "5 s", note: "Balanced. A switch can be noticed up to 5 seconds late; visits shorter than that may be merged into the previous app." },
+  { s: 10, label: "10 s", note: "Lightest on battery. Switches can be up to 10 seconds late and very short visits are missed." },
+];
 
 function when(ms: number): string {
   return isToday(new Date(ms)) ? `today ${fmtClock(ms)}` : `${fmtDate(ms)} ${fmtClock(ms)}`;
 }
 
-export function Settings({ dataDir }: { dataDir: string | undefined }) {
+export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tracker: TrackerStatus | undefined }) {
   const [autostart, setAutostart] = useState<AutostartReply | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [interval, setIntervalChoice] = useState<number | null>(null);
+  const [rawDay, setRawDay] = useState(() => startOfDay(new Date()));
 
   useEffect(() => {
     api.getAutostart().then(setAutostart);
+    api.getTrackingInterval().then(setIntervalChoice);
     const load = () => api.syncStatus().then(setSync);
     load();
-    const t = setInterval(load, 1500);
-    return () => clearInterval(t);
+    return everyWhileVisible(load, 1500);
   }, []);
+
+  const chooseInterval = async (s: number) => {
+    await api.setTrackingInterval(s);
+    setIntervalChoice(s);
+  };
+  const chosen = INTERVALS.find((i) => i.s === interval);
 
   const toggle = async () => {
     if (!autostart) return;
@@ -112,13 +128,58 @@ export function Settings({ dataDir }: { dataDir: string | undefined }) {
         )}
         {sync?.last_error && <p className="error">{sync.last_error}</p>}
 
-        <h2>Data</h2>
-        <div className="setting-row">
-          <div>
+        <details className="advanced">
+          <summary>Advanced settings</summary>
+
+          <div className="setting-block">
+            <div className="setting-title">Tracking interval</div>
+            <div className="hint">
+              How often Kairos checks which app and website are in front. Shorter is more precise, longer uses less
+              battery.
+            </div>
+            <div className="tabs interval-tabs">
+              {INTERVALS.map((i) => (
+                <button key={i.s} className={interval === i.s ? "on" : ""} onClick={() => chooseInterval(i.s)}>
+                  {i.label}
+                </button>
+              ))}
+            </div>
+            {chosen && <p className="hint">{chosen.note}</p>}
+            <p className="hint">
+              Kairos also adapts by itself: on battery it checks at most every 4 seconds; when you've been away for a
+              minute or the screen is locked, every 10 seconds. Activity is saved to disk every 30 seconds and at every
+              app switch.
+              {tracker && tracker.interval_s > 0 && (
+                <>
+                  {" "}
+                  <strong>
+                    Right now: every {tracker.interval_s} s{tracker.on_battery ? " (on battery)" : ""}.
+                  </strong>
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="setting-block">
             <div className="setting-title">Data folder</div>
             <div className="hint mono">{dataDir ?? "…"}</div>
           </div>
-        </div>
+
+          <div className="setting-block">
+            <div className="setting-title">Raw events</div>
+            <div className="hint">Exactly what the tracker saved, to check that it records the right things.</div>
+            <div className="raw-nav">
+              <button onClick={() => setRawDay(prevDay(rawDay))} aria-label="Previous day">
+                ‹
+              </button>
+              <button onClick={() => setRawDay(nextDay(rawDay))} disabled={isToday(rawDay)} aria-label="Next day">
+                ›
+              </button>
+              <span>{isToday(rawDay) ? `Today, ${fmtDay(rawDay)}` : fmtDay(rawDay)}</span>
+            </div>
+            <RawEvents day={rawDay} />
+          </div>
+        </details>
       </section>
     </div>
   );

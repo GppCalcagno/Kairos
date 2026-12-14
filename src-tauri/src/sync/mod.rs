@@ -1,10 +1,11 @@
 //! Sync across computers through the user's own Google Drive (CLAUDE.md §5).
 //!
-//! One background thread. Every 5 minutes (and at start, after connecting, and
-//! on "Sync now") it: downloads the files other computers changed and merges
-//! them, then uploads this computer's state and the days of activity that
-//! changed. Each computer only ever writes its own files, so there are no
-//! conflicting writes on Drive.
+//! One background thread. It syncs: at start, after connecting, on "Sync now",
+//! one minute after a local change (labels, projects), right after the computer
+//! wakes up, and otherwise every 15 minutes (30 on battery). A sync downloads
+//! the files other computers changed and merges them, then uploads this
+//! computer's state and only the days of activity that changed. Each computer
+//! only ever writes its own files, so there are no conflicting writes on Drive.
 
 pub mod google;
 pub mod merge;
@@ -18,7 +19,14 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Regular sync interval (wall-clock, so time asleep counts: after a long sleep
+/// the next tick syncs at once).
+const INTERVAL_MS: i64 = 15 * 60 * 1000;
+const INTERVAL_ON_BATTERY_MS: i64 = 30 * 60 * 1000;
+/// After a local change, wait this long (more changes may follow) before syncing.
+const AFTER_CHANGE_MS: i64 = 60 * 1000;
+/// The thread wakes up this often to check whether a sync is due (no network).
+const TICK: Duration = Duration::from_secs(60);
 /// Development builds sync to a separate folder, never touching real data.
 const FOLDER: &str = if cfg!(debug_assertions) { "Kairos-dev" } else { "Kairos" };
 
@@ -51,6 +59,8 @@ type OpenUrl = Box<dyn Fn(&str) -> google::R<()> + Send>;
 
 enum Msg {
     SyncNow,
+    /// Something changed locally (label, project): sync soon.
+    Changed,
     Connect(OpenUrl),
 }
 
@@ -88,6 +98,11 @@ impl Sync {
 
     pub fn sync_now(&self) {
         let _ = self.tx.send(Msg::SyncNow);
+    }
+
+    /// Call after a local change that other computers should get soon.
+    pub fn changed(&self) {
+        let _ = self.tx.send(Msg::Changed);
     }
 
     /// Starts the Google sign-in; `open_url` opens the browser.
@@ -139,41 +154,59 @@ pub fn spawn(db: Db) -> Sync {
         .name("sync".into())
         .spawn(move || {
             let mut token: Option<(String, Instant)> = None;
-            let mut msg = Some(Msg::SyncNow); // sync once at start
+            let mut msg: Option<Msg> = None;
+            let mut sync_due = true; // sync once at start
+            let mut change_at: Option<i64> = None;
+            let mut last_attempt: i64 = 0;
             loop {
-                if let Some(Msg::Connect(open_url)) = msg.take() {
-                    let result = google::sign_in(|u| open_url(u));
-                    let mut s = lock(&status);
-                    s.signing_in = false;
-                    match result {
-                        Ok(signed) => match google::save_refresh_token(&signed.refresh_token) {
-                            Ok(()) => {
-                                s.connected = true;
-                                s.email = signed.email.clone();
-                                s.last_error = None;
-                                token = None;
-                                let conn = lock(&db);
-                                let _ = db::set_setting(&conn, "sync_email", signed.email.as_deref().unwrap_or(""));
-                            }
-                            Err(e) => s.last_error = Some(format!("Could not save the Google sign-in: {e}")),
-                        },
-                        Err(e) => s.last_error = Some(e),
+                match msg.take() {
+                    Some(Msg::Connect(open_url)) => {
+                        let result = google::sign_in(|u| open_url(u));
+                        let mut s = lock(&status);
+                        s.signing_in = false;
+                        match result {
+                            Ok(signed) => match google::save_refresh_token(&signed.refresh_token) {
+                                Ok(()) => {
+                                    s.connected = true;
+                                    s.email = signed.email.clone();
+                                    s.last_error = None;
+                                    token = None;
+                                    sync_due = true;
+                                    let conn = lock(&db);
+                                    let _ = db::set_setting(&conn, "sync_email", signed.email.as_deref().unwrap_or(""));
+                                }
+                                Err(e) => s.last_error = Some(format!("Could not save the Google sign-in: {e}")),
+                            },
+                            Err(e) => s.last_error = Some(e),
+                        }
                     }
+                    Some(Msg::SyncNow) => sync_due = true,
+                    Some(Msg::Changed) => {
+                        change_at.get_or_insert(db::now_ms() + AFTER_CHANGE_MS);
+                    }
+                    None => {}
                 }
 
-                let connected = lock(&status).connected;
-                if connected {
+                let now = db::now_ms();
+                let interval = if crate::tracker::platform::on_battery() { INTERVAL_ON_BATTERY_MS } else { INTERVAL_MS };
+                if now - last_attempt >= interval || change_at.is_some_and(|t| now >= t) {
+                    sync_due = true;
+                }
+
+                if sync_due && lock(&status).connected {
+                    sync_due = false;
+                    change_at = None;
+                    last_attempt = now;
                     lock(&status).syncing = true;
-                    let started = db::now_ms();
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_once(&db, &device_id, &mut token, started)
+                        run_once(&db, &device_id, &mut token, now)
                     }))
                     .unwrap_or_else(|_| Err("Unexpected error during sync.".into()));
                     let mut s = lock(&status);
                     s.syncing = false;
                     match result {
                         Ok(devices) => {
-                            s.last_sync_ms = Some(started);
+                            s.last_sync_ms = Some(now);
                             s.last_error = None;
                             s.devices = devices;
                         }
@@ -187,9 +220,9 @@ pub fn spawn(db: Db) -> Sync {
                     }
                 }
 
-                msg = match rx.recv_timeout(INTERVAL) {
+                msg = match rx.recv_timeout(TICK) {
                     Ok(m) => Some(m),
-                    Err(RecvTimeoutError::Timeout) => Some(Msg::SyncNow),
+                    Err(RecvTimeoutError::Timeout) => None,
                     Err(RecvTimeoutError::Disconnected) => return,
                 };
             }

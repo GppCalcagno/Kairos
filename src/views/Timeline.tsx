@@ -7,7 +7,7 @@ import { useProjectTone } from "../lib/colors";
 import { SummaryPanel } from "../components/SummaryPanel";
 import { LabelEditor, type LabelTarget } from "../components/LabelEditor";
 import { AddActivity } from "../components/AddActivity";
-import { HOUR_MS, MINUTE_MS, fmtClock, fmtDuration, isToday, nextDay } from "../lib/format";
+import { HOUR_MS, MINUTE_MS, everyWhileVisible, fmtClock, fmtDuration, isToday, nextDay } from "../lib/format";
 
 /** Hour height in the full 24-hour view. */
 const FULL_HOUR_PX = 48;
@@ -105,10 +105,7 @@ export function Timeline({ day }: { day: Date }) {
   // Day data, refreshed while looking at today.
   useEffect(() => {
     load();
-    const t = today ? setInterval(load, REFRESH_MS) : undefined;
-    return () => {
-      if (t) clearInterval(t);
-    };
+    return today ? everyWhileVisible(load, REFRESH_MS) : undefined;
   }, [load, today]);
 
   useEffect(() => setSelection(null), [dayStart]);

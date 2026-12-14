@@ -15,6 +15,7 @@ import {
   isToday,
   startOfDay,
   toDateInput,
+  everyWhileVisible,
 } from "../lib/format";
 
 type Preset = "today" | "7d" | "30d" | "custom";
@@ -64,10 +65,10 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
     };
     load();
     // Keep it live while the period includes today.
-    const t = isToday(last) ? setInterval(load, 30_000) : undefined;
+    const stop = isToday(last) ? everyWhileVisible(load, 30_000) : undefined;
     return () => {
       alive = false;
-      if (t) clearInterval(t);
+      stop?.();
     };
   }, [first, last]);
 

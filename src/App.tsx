@@ -1,9 +1,8 @@
 // App shell: header with live tracker status, day navigation, tabs.
 import { useEffect, useState } from "react";
 import { api, type StatusReply, type TrackerState } from "./lib/api";
-import { fmtClock, fmtDay, fmtDuration, isToday, nextDay, prevDay, startOfDay } from "./lib/format";
+import { everyWhileVisible, fmtClock, fmtDay, fmtDuration, isToday, nextDay, prevDay, startOfDay } from "./lib/format";
 import { Timeline } from "./views/Timeline";
-import { RawEvents } from "./views/RawEvents";
 import { Projects } from "./views/Projects";
 import { Dashboard } from "./views/Dashboard";
 import { Settings } from "./views/Settings";
@@ -17,7 +16,7 @@ const STATE_LABEL: Record<TrackerState, string> = {
   no_window: "No active window",
 };
 
-type Tab = "timeline" | "dashboard" | "projects" | "settings" | "raw";
+type Tab = "timeline" | "dashboard" | "projects" | "settings";
 
 export default function App() {
   const [status, setStatus] = useState<StatusReply | null>(null);
@@ -27,8 +26,7 @@ export default function App() {
   useEffect(() => {
     const load = () => api.status().then(setStatus).catch(() => {});
     load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
+    return everyWhileVisible(load, 3000);
   }, []);
 
   const t = status?.tracker;
@@ -60,9 +58,6 @@ export default function App() {
           <button className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>
             Settings
           </button>
-          <button className={tab === "raw" ? "on" : ""} onClick={() => setTab("raw")}>
-            Raw events
-          </button>
         </nav>
         <div className="status" title={t?.title ?? ""}>
           <span className={`dot ${t?.state ?? "starting"}`} />
@@ -85,7 +80,7 @@ export default function App() {
         </div>
       )}
 
-      {(tab === "timeline" || tab === "raw") && (
+      {tab === "timeline" && (
         <div className="toolbar">
         <button onClick={() => setDay(prevDay(day))} aria-label="Previous day">
           ‹
@@ -98,7 +93,7 @@ export default function App() {
       </div>
       )}
 
-      <main className={`content ${tab === "timeline" || tab === "raw" ? "" : "padded"}`}>
+      <main className={`content ${tab === "timeline" ? "" : "padded"}`}>
         {tab === "timeline" && <Timeline day={day} />}
         {tab === "dashboard" && (
           <Dashboard
@@ -109,8 +104,7 @@ export default function App() {
           />
         )}
         {tab === "projects" && <Projects />}
-        {tab === "settings" && <Settings dataDir={status?.data_dir} />}
-        {tab === "raw" && <RawEvents day={day} />}
+        {tab === "settings" && <Settings dataDir={status?.data_dir} tracker={status?.tracker} />}
       </main>
     </div>
   );
