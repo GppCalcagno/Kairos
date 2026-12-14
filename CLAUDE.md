@@ -4,7 +4,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 
 *Kairos* (Greek): the right moment, time as lived rather than measured.
 
-**Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on exported data or data read from Drive (later via the `/life-recap` skill).
+**Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on the data synced to Drive (later via the `/life-recap` skill).
 
 > Status: **steps 1–4 and 6 (sync) implemented; installed and running daily on the user's Mac** (`/Applications/Kairos.app`) (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows: the CI portable build runs on the user's work PC (2026-12-14, first check OK); the detailed Windows checklist (§12) is still open.
 
@@ -16,11 +16,11 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 - **The user does not read the code.** Internal complexity is fine when it improves reliability, accuracy or performance.
 - **But avoid over-engineering**: no abstractions, layers or dependencies that don't solve a real problem.
 - **Explain every technical choice and trade-off to the user** in chat, in plain words.
-- **Automated tests** on critical parts: sync merge, sessions and summaries, domain/workspace extraction, import/export, tracker state machine.
+- **Automated tests** on critical parts: sync merge, sessions and summaries, domain/workspace extraction, tracker state machine.
 - **No automatic categorization**: the app shows what you did; the project is always assigned by the user.
 - **Activity first, labels second**: the UI gives most space to recorded activity. Labels are metadata on top of sessions; manual activities are a secondary feature (no timer).
 - **Recorded activity is never lost**:
-  - `activity_events` is **always** saved, synced and exported, even if the user never creates an entry;
+  - `activity_events` is **always** saved and synced, even if the user never creates an entry;
   - no automatic cleanup or expiry;
   - creating, editing or deleting an entry **never touches** the underlying activity.
   - Entries are an **optional** layer on top of raw data.
@@ -42,10 +42,9 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 3. **Labels**: exactly **one project** (required) + optional description, on a whole session or on any dragged range. **One label per moment**: labels never overlap (enforced in `labels.rs`); a session can be split into consecutive labels, and a new label on a partly labeled session only covers the free part. Stored in `time_entries` (`source`: `session` | `range` | `manual`). **Manual activities** via "+ Add activity" (no timer).
 4. **Projects**: just a **name and a color** (no category, no description). Created and edited **only in the Projects tab** ("+" to add; rename, recolor, archive = hidden from the picker with labels kept, delete only if no label uses it). When labeling, projects can only be chosen.
 5. **Dashboard** for a period chosen by the user (see §6).
-6. **Import/export** of the app's data (see §7).
-7. **Sync** via Google Drive across computers (see §5).
+6. **Sync** via Google Drive across computers (see §5).
 
-Out of scope: automatic categorization, analysis/insights inside the app, Toggl import, billing, teams, mobile app.
+Out of scope: automatic categorization, analysis/insights inside the app, import/export (see §7), Toggl import, billing, teams, mobile app.
 
 ---
 
@@ -54,7 +53,7 @@ Out of scope: automatic categorization, analysis/insights inside the app, Toggl 
 | Area | Choice | Why |
 |---|---|---|
 | Desktop app | **Tauri 2** | One codebase for Mac and Windows. About 10 MB (vs about 150 MB for Electron) and low RAM, which matters for something running all day. Builds a portable `.exe` on Windows. |
-| **Core (Rust)** | tracker, database, sync, import/export, summaries | All background work lives in the native process, which stays alive while the app sits in the tray, whereas the WebView may be suspended. A single process writes to the DB, so no concurrency issues. |
+| **Core (Rust)** | tracker, database, sync, summaries | All background work lives in the native process, which stays alive while the app sits in the tray, whereas the WebView may be suspended. A single process writes to the DB, so no concurrency issues. |
 | UI | **React + TypeScript + Vite** | A pure "view": calls Rust commands (`invoke`) and renders results. |
 | Local database | **SQLite** via `rusqlite` (WAL) | One file, no server, robust to sudden shutdowns, summaries are SQL queries. |
 | Active window | `active-win-pos-rs` | App, title and process path on Mac and Windows. |
@@ -80,14 +79,14 @@ Out of scope: automatic categorization, analysis/insights inside the app, Toggl 
 ```
 ┌──────────────────────────── Tauri app ──────────────────────────────┐
 │  RUST CORE (always running, in tray)                                │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────┐ │
-│  │ Tracker      │  │ Summaries    │  │ Drive sync   │  │ Import / │ │
-│  │ every 2s:    │  │ sessions and │  │ every 5 min +│  │ Export   │ │
-│  │ app, title,  │  │ dashboard    │  │ start/quit   │  │          │ │
-│  │ URL, idle,   │  └──────┬───────┘  └──────┬───────┘  └────┬─────┘ │
-│  │ lock/sleep   │         │                 │               │       │
-│  └──────┬───────┘         ▼                 │               │       │
-│         └───────────► SQLite ◄──────────────┴───────────────┘       │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐               │
+│  │ Tracker      │  │ Summaries    │  │ Drive sync   │               │
+│  │ every 2s:    │  │ sessions and │  │ every 15 min │               │
+│  │ app, title,  │  │ dashboard    │  │ + on changes │               │
+│  │ URL, idle,   │  └──────┬───────┘  └──────┬───────┘               │
+│  │ lock/sleep   │         │                 │                       │
+│  └──────┬───────┘         ▼                 │                       │
+│         └───────────► SQLite ◄──────────────┘                       │
 │                         ▲                                           │
 │                         │ commands (invoke)                         │
 │  UI (React WebView): Calendar · List · Dashboard · Settings         │
@@ -200,20 +199,13 @@ Shows **what happened** in the chosen period, with no analysis or advice.
 - **Apps, sites and VS Code projects**: the hierarchical summary of §4 over the whole period;
 - device filter (all, Mac, Windows): **after sync** (step 6), when there is more than one device.
 
-Real analysis (trends, comparisons, conclusions) happens **outside the app** via export or, later, `/life-recap`.
+Real analysis (trends, comparisons, conclusions) happens **outside the app**, on the Drive data, later via `/life-recap`.
 
 ---
 
-## 7. Import / Export (app format only)
+## 7. Import / Export — dropped
 
-| Feature | Format | Notes |
-|---|---|---|
-| **Full export** | `kairos-export-YYYY-MM-DD.zip` with `data.json` (all tables + `format_version`) | Also a backup. 100% restorable. |
-| **Full import** | the same `.zip` | Merges by `id` with last-write-wins, so it is **idempotent**: re-importing creates no duplicates. |
-| **CSV export** | `entries.csv`, `activity.csv` (period filter) | For analysis outside the app (Excel, Sheets, Claude). |
-| Automatic local backup | DB copy once a day, last 7 kept | Extra safety on top of Drive. |
-
-Mandatory round-trip test: export → import into an empty DB → identical content.
+Removed from the plan by the user on 2026-12-15 (full zip export/import, CSV export, automatic local backup). Never implemented. Data outside the app = the Drive sync files (§5). Don't propose it again unless the user asks.
 
 ---
 
@@ -228,7 +220,7 @@ CREATE TABLE activity_events (
   start_ms     INTEGER NOT NULL,
   end_ms       INTEGER NOT NULL,
   app          TEXT NOT NULL,     -- normalized name: "VS Code", "Chrome"
-  title        TEXT,              -- raw title (debug and export)
+  title        TEXT,              -- raw title (debug)
   url          TEXT,              -- raw URL
   context_kind TEXT,              -- NULL | 'site' | 'workspace'
   context      TEXT               -- "reddit.com" | "robopack"
@@ -316,8 +308,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 │       ├── labels.rs        # label rules: one per moment, project required, open labels (tested)
 │       ├── summary.rs       # sessions + hierarchical summary (§4), tested
 │       ├── dashboard.rs     # per-day / per-project numbers for a period (§6), tested
-│       ├── sync/            # drive.rs (API + OAuth), merge.rs                       [step 6]
-│       └── io/              # export.rs, import.rs                                   [step 5]
+│       └── sync/            # drive.rs (API + OAuth), merge.rs                       [step 6]
 └── .github/workflows/build.yml
 ```
 
@@ -329,7 +320,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline in 15-minute steps to summarize any range; the panel shows the whole day when nothing is selected; an "8–19" toggle, on by default and remembered, fits work hours to the window, with a note when there is activity outside them)
 3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (the only place to create/edit projects), manual activities. Raw events tab kept to inspect what is saved. ← **done**
 4. **Dashboard** with period selector. ← **done**
-5. **Import/export**.
+5. ~~Import/export~~: dropped (see §7).
 6. **Google Drive sync**. ← **implemented**, to be tested with the user's Google Cloud OAuth client
 7. **Polish**: notification when back from idle, more settings (idle limits, session gap). *(Settings tab with "Start at login" already done.)*
    - **Timeline zoom** ← **done**: "−"/"+" buttons in the timeline header (1× to 6×, remembered). Zooming keeps the selected session/range (or the middle of the view) in place; from 2× the drag snaps to 5 minutes and dashed half-hour lines appear.
@@ -359,7 +350,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 
 ### Code organization
 - OS-specific code lives **only** in `tracker/mac.rs` and `tracker/windows.rs`, behind `#[cfg(...)]`, with the same function names (`active_window`, `browser_url`, `is_screen_locked`, `screen_recording_granted`, `request_screen_recording`).
-- Everything else (context, sessions, summaries, sync, import/export) is OS-independent and tested with **real sample data** (titles and URLs collected from Mac and Windows).
+- Everything else (context, sessions, summaries, sync) is OS-independent and tested with **real sample data** (titles and URLs collected from Mac and Windows).
 
 ### Data during development
 - Development builds use a **separate data folder** (`…-dev`) and will use a **separate Drive folder** (`Kairos-dev/`), so tests never touch real data.
@@ -380,7 +371,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
   - [ ] sleep
   - [ ] Meet call
   - [ ] everything on Windows
-- **Field test**: one week of real use **alongside Toggl** on both computers, then compare daily totals. Under 5% difference → tracking is reliable.
+- **Field test**: one week of real use **alongside Toggl** on both computers, then compare daily totals. Under 5% difference → tracking is reliable. **Started 2026-12-15**; the user also uses it to check the open items above (idle, sleep, Meet, SSH, Windows).
 
 ### Later (outside this project)
-- Connect the **`/life-recap`** skill to the week's data in the Drive `Kairos/` folder. Format to be defined then: a dedicated weekly export, or reading the sync files directly.
+- Connect the **`/life-recap`** skill to the week's data in the Drive `Kairos/` folder. Format to be defined then (most likely reading the sync files directly).

@@ -140,7 +140,6 @@ To build, sign and install your own copy on a Mac, run `./scripts/mac-install.sh
 - [x] Labels (project + description) and manual activities
 - [x] Dashboard for any period
 - [x] Start at login, quietly in the menu bar
-- [ ] Import / export (full backup and CSV)
 - [x] Sync between computers through your own Google Drive
 - [ ] Notification when you're back from a long break
 
