@@ -2,6 +2,7 @@ mod context;
 mod dashboard;
 mod db;
 mod labels;
+mod recap;
 mod summary;
 mod sync;
 mod tracker;
@@ -11,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, State};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 struct AppState {
@@ -236,12 +237,26 @@ fn data_dir(app: &AppHandle) -> PathBuf {
     }
 }
 
+/// Shows the window, creating it if needed. The window (and its WebView, which
+/// takes most of the app's memory) only exists while it is open: closing it
+/// destroys it, and tracking goes on in the background.
 fn show_main_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
+    let window = match app.get_webview_window("main") {
+        Some(w) => w,
+        None => {
+            let Some(config) = app.config().app.windows.first() else { return };
+            match tauri::WebviewWindowBuilder::from_config(app, config).and_then(|b| b.build()) {
+                Ok(w) => w,
+                Err(e) => {
+                    eprintln!("cannot open the window: {e}");
+                    return;
+                }
+            }
+        }
+    };
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
 }
 
 /// Passed by the login item: start without showing the window.
@@ -325,19 +340,12 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // The window starts hidden (tauri.conf.json) to avoid a flash at login;
-            // show it unless we were started by the login item.
+            // The window is not created at startup (tauri.conf.json "create": false):
+            // open it unless we were started by the login item.
             if !std::env::args().any(|a| a == HIDDEN_ARG) {
                 show_main_window(app.handle());
             }
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            // Closing the window only hides it; "Quit" in the tray menu quits.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
-            }
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -373,6 +381,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let RunEvent::Reopen { .. } = event {
                 show_main_window(app);
+            }
+            // Closing the last window must not quit: Kairos keeps tracking in the
+            // menu bar / tray. (`code` is set when quitting on purpose, e.g. tray "Quit".)
+            if let RunEvent::ExitRequested { code: None, api, .. } = &event {
+                api.prevent_exit();
             }
             // Quitting by any route (Cmd+Q, logout, shutdown): save the open event.
             if let RunEvent::Exit = event

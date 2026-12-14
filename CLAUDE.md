@@ -4,7 +4,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 
 *Kairos* (Greek): the right moment, time as lived rather than measured.
 
-**Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on the data synced to Drive (later via the `/life-recap` skill).
+**Main goal: accurate, complete tracking.** The app collects data and shows what happened. **Real analysis happens outside the app**, on the data synced to Drive (via the `/life-recap` skill, which reads the weekly `recap-*.json` files).
 
 > Status: **steps 1–4 and 6 (sync) implemented; installed and running daily on the user's Mac** (`/Applications/Kairos.app`) (tracker, timeline + session summary, labels + projects + manual activities, dashboard); tracker still being validated. Windows: the CI portable build runs on the user's work PC (2026-12-14, first check OK); the detailed Windows checklist (§12) is still open.
 
@@ -62,8 +62,8 @@ Out of scope: automatic categorization, analysis/insights inside the app, import
 | Domain from URL | `psl` crate (Public Suffix List) | `old.reddit.com` / `www.reddit.com` → `reddit.com`, `support.industry.siemens.com` → `siemens.com`. |
 | Idle | `user-idle` | Seconds since last input. |
 | Screen lock and sleep | checked on every poll (see §9) | Otherwise time with a locked screen would be counted. |
-| Battery | adaptive polling, batched DB writes, smart sync, UI polling paused while the window is hidden (`everyWhileVisible`) | Measured: ~0.5% of one core before the optimization. |
-| Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. Start at login is on by default in installed builds (toggle in Settings); the login item passes `--hidden`, so Kairos starts silently in the menu bar / tray. The window is created hidden (`tauri.conf.json`) and shown at normal launches. |
+| Battery and RAM | adaptive polling, batched DB writes, smart sync (uploads only what changed), UI polling paused while the window is hidden (`everyWhileVisible`); the **window only exists while open** (closing destroys it and its WebView) | Measured 2026-12-15: ~0.03% of one core in the background; ~280 MB RAM with the window alive, of which ~160 MB in WebKit processes freed when it is closed. |
+| Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. Start at login is on by default in installed builds (toggle in Settings); the login item passes `--hidden`, so Kairos starts silently in the menu bar / tray. The window is not created at startup (`"create": false` in `tauri.conf.json`): `show_main_window` creates it at normal launches and from the tray/Dock, and closing it destroys it (`RunEvent::ExitRequested` with no code is prevented, so the app keeps running). |
 | Google token | `keyring` | macOS Keychain / Windows Credential Manager. |
 | Charts | plain HTML/CSS (no chart library) | Only bars and lists are needed; CSS keeps them light and fully styled. Follow the data-viz rules: validated palette, thin marks, 2px gaps in stacks, 4px rounded ends, recessive grid, hover tooltips, a name next to every color. |
 | Tests | `cargo test` (core), `vitest` (UI) | |
@@ -154,7 +154,8 @@ Scope **`drive.file`** (+ `openid email` to show the account): the app only acce
 ```
 My Drive/Kairos/
 ├── state-<deviceId>.json                    # all projects + labels this computer knows (tombstones included)
-└── activity-<deviceId>-<YYYY-MM-DD>.json.gz # one UTC day of that computer's activity
+├── activity-<deviceId>-<YYYY-MM-DD>.json.gz # one UTC day of that computer's activity
+└── recap-<deviceId>-<YYYY>-W<nn>.json       # weekly recap for /life-recap (recap.rs), all computers' data
 ```
 
 **Schedule** (`sync/mod.rs`): at start, after connecting, on "Sync now", 1 minute after a local change (label/project commands call `sync.changed()`), and otherwise every **15 min (30 on battery)** measured on the wall clock, so it also syncs right after the computer wakes. The thread ticks every 60 s without network.
@@ -162,8 +163,11 @@ My Drive/Kairos/
 **Algorithm:**
 1. List the folder; download only files of **other** devices whose `modifiedTime` changed since last seen (`sync_seen` setting), state files first.
 2. Merge (`sync/merge.rs`, tested): projects and labels by `id`, **last-write-wins** on `updated_at` (SQL upsert `WHERE excluded.updated_at > …`); activity events inserted, or extended if the end grew. A device never imports its own activity.
-3. Upload this device's full `state-<me>.json` and the activity days changed since the last sync (`sync_activity_since`).
-4. Store `sync_last_ms` and the known devices (`sync_devices`, shown in Settings).
+3. Upload this device's `state-<me>.json` **only if projects/labels changed**, and the activity days changed since the last sync (`sync_activity_since`).
+4. Write the **weekly recaps** (this week, last week, and weeks whose labels or own activity changed), again only if their content changed. State and recaps are skipped by comparing a SHA-256 of the content without timestamps with the one stored in `sync_uploaded`.
+5. Store `sync_last_ms` and the known devices (`sync_devices`, shown in Settings). Another computer's "last sync" = the newest `modifiedTime` of its files.
+
+**Weekly recap** (`recap.rs`, tested): what the `/life-recap` skill reads. Monday–Sunday in local time, same numbers as the Dashboard (`dashboard::build`), names instead of ids, minutes instead of ms: totals (active / labeled / unlabeled), time per project, per computer, per day (with that day's labels: time, project, description, manual), and the app → site / VS Code project breakdown. **No window titles or URLs.** Every computer writes its own copy with the data of all computers (after sync they have the same data): for a week, read the most recently modified one. Weeks with no activity and no labels get no file.
 
 Each device writes only its own files: no write conflicts. Offline-first. Deletions travel as tombstones. Known limits: a project created with the same name on two computers before syncing appears twice (archive one); labels made on two computers for the same moment can overlap.
 
@@ -308,6 +312,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 │       ├── labels.rs        # label rules: one per moment, project required, open labels (tested)
 │       ├── summary.rs       # sessions + hierarchical summary (§4), tested
 │       ├── dashboard.rs     # per-day / per-project numbers for a period (§6), tested
+│       ├── recap.rs         # weekly recap file for /life-recap (§5), tested
 │       └── sync/            # drive.rs (API + OAuth), merge.rs                       [step 6]
 └── .github/workflows/build.yml
 ```
@@ -374,4 +379,4 @@ tg_tracker/                  # repo folder (name chosen by the user)
 - **Field test**: one week of real use **alongside Toggl** on both computers, then compare daily totals. Under 5% difference → tracking is reliable. **Started 2026-12-15**; the user also uses it to check the open items above (idle, sleep, Meet, SSH, Windows).
 
 ### Later (outside this project)
-- Connect the **`/life-recap`** skill to the week's data in the Drive `Kairos/` folder. Format to be defined then (most likely reading the sync files directly).
+- Connect the **`/life-recap`** skill to the Drive `Kairos/` folder: for the week, read the newest `recap-*-<YYYY>-W<nn>.json` (format: §5 "Weekly recap").

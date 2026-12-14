@@ -2246,6 +2246,7 @@ version = "0.1.0"
 dependencies = [
  "active-win-pos-rs",
  "base64 0.23.1",
+ "chrono",
  "core-foundation 0.10.1",
  "flate2",
  "gethostname",

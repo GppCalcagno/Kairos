@@ -310,6 +310,13 @@ pub fn labels_between(conn: &Connection, from_ms: i64, to_ms: i64) -> rusqlite::
     rows.collect()
 }
 
+/// Start times of the labels created, edited or deleted since `since_ms`.
+pub fn labels_changed_since(conn: &Connection, since_ms: i64) -> rusqlite::Result<Vec<i64>> {
+    conn.prepare("SELECT start_ms FROM time_entries WHERE updated_at >= ?1")?
+        .query_map([since_ms], |r| r.get(0))?
+        .collect()
+}
+
 pub fn open_labels(conn: &Connection) -> rusqlite::Result<Vec<Label>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {LABEL_COLUMNS} FROM time_entries WHERE deleted = 0 AND end_ms IS NULL"

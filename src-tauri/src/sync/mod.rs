@@ -3,17 +3,21 @@
 //! One background thread. It syncs: at start, after connecting, on "Sync now",
 //! one minute after a local change (labels, projects), right after the computer
 //! wakes up, and otherwise every 15 minutes (30 on battery). A sync downloads
-//! the files other computers changed and merges them, then uploads this
-//! computer's state and only the days of activity that changed. Each computer
-//! only ever writes its own files, so there are no conflicting writes on Drive.
+//! the files other computers changed and merges them, then uploads only what
+//! changed: this computer's state (projects + labels), its days of activity and
+//! the weekly recaps for the `/life-recap` skill. Each computer only ever writes
+//! its own files, so there are no conflicting writes on Drive.
 
 pub mod google;
 pub mod merge;
 
 use crate::db::{self, Db};
+use crate::recap;
+use base64::Engine;
+use sha2::{Digest, Sha256};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -237,6 +241,16 @@ fn gzip(bytes: &[u8]) -> google::R<Vec<u8>> {
     enc.finish().map_err(|e| e.to_string())
 }
 
+/// Short fingerprint of a file's content, to skip uploading it again unchanged.
+fn fingerprint(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD_NO_PAD.encode(Sha256::digest(bytes))
+}
+
+/// Unix ms of a Drive `modifiedTime` (RFC 3339).
+fn drive_time_ms(t: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(t).ok().map(|t| t.timestamp_millis())
+}
+
 fn gunzip(bytes: &[u8]) -> google::R<Vec<u8>> {
     let mut out = Vec::new();
     GzDecoder::new(bytes).read_to_end(&mut out).map_err(|e| e.to_string())?;
@@ -254,18 +268,25 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
     let folder = drive.folder(FOLDER)?;
     let files = drive.files_in(&folder)?;
 
-    let (mut seen, since, mut devices): (HashMap<String, String>, i64, Vec<DeviceInfo>) = {
+    #[allow(clippy::type_complexity)]
+    let (mut seen, since, mut devices, uploaded): (HashMap<String, String>, i64, Vec<DeviceInfo>, HashMap<String, String>) = {
         let conn = lock(db);
+        fn json_setting<T: serde::de::DeserializeOwned>(conn: &rusqlite::Connection, k: &str) -> Option<T> {
+            db::get_setting(conn, k).ok().flatten().and_then(|v| serde_json::from_str(&v).ok())
+        }
         (
-            db::get_setting(&conn, "sync_seen").ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default(),
+            json_setting(&conn, "sync_seen").unwrap_or_default(),
             db::get_setting(&conn, "sync_activity_since").ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(0),
-            db::get_setting(&conn, "sync_devices").ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default(),
+            json_setting(&conn, "sync_devices").unwrap_or_default(),
+            // Fingerprints of the state and recap files as last uploaded.
+            json_setting(&conn, "sync_uploaded").unwrap_or_default(),
         )
     };
 
     // 1. Download what other computers changed, state first (projects before labels).
     let mut theirs: Vec<&google::DriveFile> = files
         .iter()
+        .filter(|f| f.name.starts_with("state-") || f.name.starts_with("activity-")) // recaps are only for the skill
         .filter(|f| !f.name.contains(me) && seen.get(&f.id) != Some(&f.modified_time))
         .collect();
     theirs.sort_by_key(|f| !f.name.starts_with("state-"));
@@ -283,6 +304,13 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
         }
         seen.insert(f.id.clone(), f.modified_time.clone());
     }
+    // Another computer's last sync = the newest of its files on Drive.
+    for d in devices.iter_mut().filter(|d| d.device_id != me) {
+        let newest = files.iter().filter(|f| f.name.contains(&d.device_id)).filter_map(|f| drive_time_ms(&f.modified_time)).max();
+        if let Some(ms) = newest {
+            d.last_seen_ms = d.last_seen_ms.max(ms);
+        }
+    }
 
     // 2. Upload this computer's state and the days of activity that changed.
     let existing: HashMap<&str, &str> = files.iter().map(|f| (f.name.as_str(), f.id.as_str())).collect();
@@ -292,6 +320,16 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
             None => drive.create(&folder, name, mime, content),
         }
     };
+    // Uploads only if `basis` (the content minus timestamps) changed since the last upload.
+    let mut kept: HashMap<String, String> = HashMap::new();
+    let mut upload_if_changed = |name: &str, mime: &str, basis: &[u8], content: &[u8]| -> google::R<()> {
+        let print = fingerprint(basis);
+        if uploaded.get(name) != Some(&print) || !existing.contains_key(name) {
+            upload(name, mime, content)?;
+        }
+        kept.insert(name.to_string(), print);
+        Ok(())
+    };
     let name = device_name();
     let (state, days) = {
         let conn = lock(db);
@@ -300,7 +338,9 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
             merge::changed_activity_days(&conn, me, since).map_err(|e| e.to_string())?,
         )
     };
-    upload(&merge::state_file_name(me), "application/json", &serde_json::to_vec(&state).map_err(|e| e.to_string())?)?;
+    let basis = serde_json::to_vec(&(&state.device_name, &state.projects, &state.labels)).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec(&state).map_err(|e| e.to_string())?;
+    upload_if_changed(&merge::state_file_name(me), "application/json", &basis, &json)?;
     for day in &days {
         let file = merge::export_activity_day(&lock(db), me, day).map_err(|e| e.to_string())?;
         let json = serde_json::to_vec(&file).map_err(|e| e.to_string())?;
@@ -308,8 +348,33 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
     }
 
     devices.retain(|d| d.device_id != me);
-    devices.push(DeviceInfo { device_id: me.to_string(), name, last_seen_ms: started });
+    devices.push(DeviceInfo { device_id: me.to_string(), name: name.clone(), last_seen_ms: started });
     devices.sort_by(|a, b| a.name.cmp(&b.name));
+
+    // Weekly recaps: this week, last week, and any week whose labels or activity changed.
+    let names: HashMap<String, String> = devices.iter().map(|d| (d.device_id.clone(), d.name.clone())).collect();
+    let mut weeks: BTreeSet<chrono::NaiveDate> = BTreeSet::new();
+    let this_week = recap::monday_of(&chrono::Local, started);
+    weeks.insert(this_week);
+    weeks.insert(this_week - chrono::Days::new(7));
+    for day in &days {
+        let midday = merge::utc_day_start(day).unwrap_or(0) + 12 * 60 * 60 * 1000;
+        weeks.insert(recap::monday_of(&chrono::Local, midday));
+    }
+    for start in db::labels_changed_since(&lock(db), since).map_err(|e| e.to_string())? {
+        weeks.insert(recap::monday_of(&chrono::Local, start));
+    }
+    for monday in weeks.into_iter().filter(|m| *m <= this_week) {
+        let mut r = recap::for_week(&lock(db), monday, &names, &name, started)?;
+        if r.active_min == 0 && r.labeled_min == 0 {
+            continue; // nothing to tell
+        }
+        let written_at = std::mem::take(&mut r.written_at);
+        let basis = serde_json::to_vec(&r).map_err(|e| e.to_string())?;
+        r.written_at = written_at;
+        let json = serde_json::to_vec_pretty(&r).map_err(|e| e.to_string())?;
+        upload_if_changed(&recap::file_name(me, &r.week), "application/json", &basis, &json)?;
+    }
 
     // 3. Remember what we've seen and up to when our activity is uploaded.
     let conn = lock(db);
@@ -318,5 +383,6 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
     save("sync_activity_since", started.to_string())?;
     save("sync_last_ms", started.to_string())?;
     save("sync_devices", serde_json::to_string(&devices).map_err(|e| e.to_string())?)?;
+    save("sync_uploaded", serde_json::to_string(&kept).map_err(|e| e.to_string())?)?;
     Ok(devices)
 }
