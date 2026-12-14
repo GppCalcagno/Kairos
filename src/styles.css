@@ -113,6 +113,11 @@ button.link { background: none; border: none; box-shadow: none; padding: 0; colo
 .head-actions { display: flex; gap: 6px; margin-left: auto; }
 button.small.toggle { color: var(--muted); }
 button.small.toggle.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); font-weight: 600; }
+.zoom { display: flex; }
+.zoom button.small { min-width: 26px; padding: 3px 0; font-weight: 600; }
+.zoom button.small:first-child { border-radius: 6px 0 0 6px; }
+.zoom button.small:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.zoom button.small:hover { position: relative; z-index: 1; }
 button.small { font-size: 12px; padding: 3px 10px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text); }
 .timeline { position: relative; display: grid; grid-template-columns: 56px 1fr; }
 .gutter { position: relative; }
@@ -122,6 +127,7 @@ button.small { font-size: 12px; padding: 3px 10px; text-transform: none; letter-
 }
 .canvas { position: relative; cursor: crosshair; user-select: none; }
 .hour-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line-soft); }
+.hour-line.half { border-top-style: dashed; opacity: 0.6; }
 
 /* Label rail: exact labeled ranges, in project color. */
 .rail { position: absolute; left: 6px; width: 5px; border-radius: 3px; z-index: 2; }

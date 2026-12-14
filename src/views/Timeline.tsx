@@ -15,9 +15,13 @@ const FULL_HOUR_PX = 48;
 const WORK_FROM_H = 8;
 const WORK_TO_H = 19;
 const MIN_WORK_HOUR_PX = 30;
-/** Dragging on the timeline moves in 15-minute steps. */
+/** Zoom steps (multiplies the hour height). 1 = the normal view. */
+const ZOOM_STEPS = [1, 1.5, 2, 3, 4, 6];
+/** Dragging on the timeline moves in 15-minute steps, 5 when zoomed in 2x or more. */
 const SNAP_MS = 15 * MINUTE_MS;
+const FINE_SNAP_MS = 5 * MINUTE_MS;
 const COMPACT_KEY = "kairos.workHoursOnly";
+const ZOOM_KEY = "kairos.timelineZoom";
 const REFRESH_MS = 10_000;
 /** Same as SESSION_GAP_MS in summary.rs: a session that ended less than this ago may continue. */
 const SESSION_GAP_MS = 5 * MINUTE_MS;
@@ -84,7 +88,15 @@ export function Timeline({ day }: { day: Date }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const hourPx = workHours ? fitHourPx : FULL_HOUR_PX;
+
+  // Zoom: index into ZOOM_STEPS. Remembered across restarts.
+  const [zoomIdx, setZoomIdx] = useState(() => {
+    const i = ZOOM_STEPS.indexOf(Number(localStorage.getItem(ZOOM_KEY)));
+    return i >= 0 ? i : 0;
+  });
+  const zoom = ZOOM_STEPS[zoomIdx];
+  const hourPx = (workHours ? fitHourPx : FULL_HOUR_PX) * zoom;
+  const snapMs = zoom >= 2 ? FINE_SNAP_MS : SNAP_MS;
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -135,7 +147,7 @@ export function Timeline({ day }: { day: Date }) {
         return;
       const first = sessions[0]?.start_ms;
       const anchor = first !== undefined ? first : dayStart + 8 * HOUR_MS;
-      el.scrollTop = Math.max(0, ((anchor - dayStart) / HOUR_MS - 1) * FULL_HOUR_PX);
+      el.scrollTop = Math.max(0, ((anchor - dayStart) / HOUR_MS - 1) * hourPx);
       scrolledDay.current = dayStart;
     };
     tryScroll();
@@ -143,12 +155,33 @@ export function Timeline({ day }: { day: Date }) {
     const observer = new ResizeObserver(tryScroll);
     if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
-  }, [dayStart, sessions, loadedDay, workHours]);
+  }, [dayStart, sessions, loadedDay, workHours, hourPx]);
+
+  // Zooming keeps the selected session/range (or else the middle of the view) in place.
+  const zoomAnchor = useRef<number | null>(null);
+  const contentTop = () => (headRef.current?.offsetHeight ?? 0) + (workHours ? 10 : 0);
+  const changeZoom = (delta: number) => {
+    const el = scrollRef.current;
+    const idx = Math.min(ZOOM_STEPS.length - 1, Math.max(0, zoomIdx + delta));
+    if (!el || idx === zoomIdx) return;
+    zoomAnchor.current =
+      selection && selection.kind !== "add"
+        ? (selection.from + selection.to) / 2
+        : viewStart + ((el.scrollTop + el.clientHeight / 2 - contentTop()) / hourPx) * HOUR_MS;
+    localStorage.setItem(ZOOM_KEY, String(ZOOM_STEPS[idx]));
+    setZoomIdx(idx);
+  };
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || zoomAnchor.current === null) return;
+    el.scrollTop = ((zoomAnchor.current - viewStart) / HOUR_MS) * hourPx + contentTop() - el.clientHeight / 2;
+    zoomAnchor.current = null;
+  }, [hourPx]);
 
   const yToMs = (clientY: number) => {
     const rect = canvasRef.current!.getBoundingClientRect();
     const ms = viewStart + ((clientY - rect.top) / hourPx) * HOUR_MS;
-    const snapped = dayStart + Math.round((ms - dayStart) / SNAP_MS) * SNAP_MS;
+    const snapped = dayStart + Math.round((ms - dayStart) / snapMs) * snapMs;
     return Math.min(viewEnd, Math.max(viewStart, snapped));
   };
   const msToY = (ms: number) => ((ms - viewStart) / HOUR_MS) * hourPx;
@@ -182,7 +215,7 @@ export function Timeline({ day }: { day: Date }) {
       window.removeEventListener("mouseup", up);
       setDrag(null);
       // A plain click (no real drag) clears the selection.
-      setSelection(current.to - current.from >= SNAP_MS ? { kind: "range", ...current } : null);
+      setSelection(current.to - current.from >= snapMs ? { kind: "range", ...current } : null);
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -256,6 +289,14 @@ export function Timeline({ day }: { day: Date }) {
             </span>
           )}
           <div className="head-actions">
+            <div className="zoom" title="Zoom the timeline">
+              <button className="small" onClick={() => changeZoom(-1)} disabled={zoomIdx === 0} aria-label="Zoom out">
+                −
+              </button>
+              <button className="small" onClick={() => changeZoom(1)} disabled={zoomIdx === ZOOM_STEPS.length - 1} aria-label="Zoom in">
+                +
+              </button>
+            </div>
             <button
               className={`small toggle ${workHours ? "on" : ""}`}
               onClick={toggleWorkHours}
@@ -283,6 +324,11 @@ export function Timeline({ day }: { day: Date }) {
             {Array.from({ length: hourCount + (workHours ? 1 : 0) }, (_, i) => (
               <div key={i} className="hour-line" style={{ top: i * hourPx }} />
             ))}
+            {/* Half-hour lines once there is room for them. */}
+            {hourPx >= 96 &&
+              Array.from({ length: hourCount }, (_, i) => (
+                <div key={`half-${i}`} className="hour-line half" style={{ top: (i + 0.5) * hourPx }} />
+              ))}
 
             {/* Label rail: exactly which ranges are labeled. */}
             {labels.map((l) => {

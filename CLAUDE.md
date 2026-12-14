@@ -332,7 +332,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 5. **Import/export**.
 6. **Google Drive sync**. ← **implemented**, to be tested with the user's Google Cloud OAuth client
 7. **Polish**: notification when back from idle, more settings (idle limits, session gap). *(Settings tab with "Start at login" already done.)*
-   - **Timeline zoom**: zoom into the timeline to see the detail of each session (requested 2026-12-14).
+   - **Timeline zoom** ← **done**: "−"/"+" buttons in the timeline header (1× to 6×, remembered). Zooming keeps the selected session/range (or the middle of the view) in place; from 2× the drag snaps to 5 minutes and dashed half-hour lines appear.
 
 ---
 
