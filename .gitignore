@@ -23,8 +23,9 @@ dist-ssr
 *.sln
 *.sw?
 
-# Reference screenshots (contain personal data)
-image*.png
 
 # Google OAuth client for sync (never committed)
 .env.google
+
+# Personal session notes (Italian, not part of the repo)
+NEXT_SESSION.md
