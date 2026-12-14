@@ -332,6 +332,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 5. **Import/export**.
 6. **Google Drive sync**. ← **implemented**, to be tested with the user's Google Cloud OAuth client
 7. **Polish**: notification when back from idle, more settings (idle limits, session gap). *(Settings tab with "Start at login" already done.)*
+   - **Timeline zoom**: zoom into the timeline to see the detail of each session (requested 2026-12-14).
 
 ---
 
