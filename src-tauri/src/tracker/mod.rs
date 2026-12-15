@@ -24,6 +24,7 @@ use crate::db::{self, Db, NewEvent};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -35,8 +36,9 @@ const BATTERY_MIN_INTERVAL_S: u64 = 4;
 /// Away (no input for a minute), screen locked or no window: check this often.
 const AWAY_INTERVAL_S: u64 = 10;
 const AWAY_AFTER_IDLE_S: u64 = 60;
-/// No keyboard/mouse input for this long → the user is away.
-pub const IDLE_LIMIT_S: u64 = 5 * 60;
+/// No keyboard/mouse input for this long → the user is away. Chosen in Settings (minutes).
+pub const DEFAULT_IDLE_LIMIT_MIN: u64 = 5;
+pub const IDLE_CHOICES_MIN: [u64; 4] = [2, 5, 10, 15];
 /// Same, during calls and videos (see `context::is_passive`).
 pub const PASSIVE_IDLE_LIMIT_S: u64 = 90 * 60;
 /// "No foreground window" shorter than this is treated as an app switch, not a stop.
@@ -113,11 +115,17 @@ pub struct TrackerCore {
     open: Option<OpenEvent>,
     /// See `gap_limit_ms`; set by the loop before each step.
     pub gap_limit_ms: i64,
+    /// Idle limit for normal apps (calls and videos use `PASSIVE_IDLE_LIMIT_S`).
+    pub idle_limit_s: u64,
 }
 
 impl Default for TrackerCore {
     fn default() -> Self {
-        TrackerCore { open: None, gap_limit_ms: gap_limit_ms(DEFAULT_INTERVAL_S) }
+        TrackerCore {
+            open: None,
+            gap_limit_ms: gap_limit_ms(DEFAULT_INTERVAL_S),
+            idle_limit_s: DEFAULT_IDLE_LIMIT_MIN * 60,
+        }
     }
 }
 
@@ -170,7 +178,7 @@ impl TrackerCore {
             Observation::Window { app, title, url, idle_s } => (app, title, url, idle_s),
         };
 
-        let limit = if is_passive(&app, url.as_deref()) { PASSIVE_IDLE_LIMIT_S } else { IDLE_LIMIT_S };
+        let limit = if is_passive(&app, url.as_deref()) { PASSIVE_IDLE_LIMIT_S } else { self.idle_limit_s };
         if idle_s > limit {
             // Away: the event really ended when the last input happened.
             let last_input = now - (idle_s as i64) * 1000;
@@ -251,7 +259,7 @@ impl Observer {
             match &self.url_cache {
                 Some((a, t, u, at)) if *a == app && *t == w.title && at.elapsed() < URL_REFRESH => u.clone(),
                 _ => {
-                    let u = platform::browser_url(&app);
+                    let u = platform::browser_url(&app).map(|u| crate::context::strip_query(&u));
                     self.url_cache = Some((app.clone(), w.title.clone(), u.clone(), Instant::now()));
                     u
                 }
@@ -286,6 +294,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct Tracker {
     core: Arc<Mutex<TrackerCore>>,
     chosen_s: Arc<AtomicU64>,
+    idle_min: Arc<AtomicU64>,
+    /// Wakes the tracker thread, so a new interval applies at once.
+    wake: Sender<()>,
     db: Db,
 }
 
@@ -300,6 +311,20 @@ impl Tracker {
         }
         db::set_setting(&lock(&self.db), "tracking_interval_s", &seconds.to_string()).map_err(|e| e.to_string())?;
         self.chosen_s.store(seconds, Ordering::Relaxed);
+        let _ = self.wake.send(());
+        Ok(())
+    }
+
+    pub fn idle_limit_min(&self) -> u64 {
+        self.idle_min.load(Ordering::Relaxed)
+    }
+
+    pub fn set_idle_limit_min(&self, minutes: u64) -> Result<(), String> {
+        if !IDLE_CHOICES_MIN.contains(&minutes) {
+            return Err(format!("Idle limit must be one of {IDLE_CHOICES_MIN:?} minutes."));
+        }
+        db::set_setting(&lock(&self.db), "idle_limit_min", &minutes.to_string()).map_err(|e| e.to_string())?;
+        self.idle_min.store(minutes, Ordering::Relaxed);
         Ok(())
     }
 
@@ -312,7 +337,7 @@ impl Tracker {
 
 /// Starts the tracker thread. It runs until the app exits.
 pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
-    let (device_id, chosen) = {
+    let (device_id, chosen, idle_min) = {
         let conn = lock(&db);
         let chosen = db::get_setting(&conn, "tracking_interval_s")
             .ok()
@@ -320,11 +345,15 @@ pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
             .and_then(|v| v.parse::<u64>().ok())
             .filter(|s| INTERVAL_CHOICES_S.contains(s))
             .unwrap_or(DEFAULT_INTERVAL_S);
-        (db::device_id(&conn).expect("cannot read device id"), chosen)
+        let idle_min = db::minutes_setting(&conn, "idle_limit_min", &IDLE_CHOICES_MIN, DEFAULT_IDLE_LIMIT_MIN);
+        (db::device_id(&conn).expect("cannot read device id"), chosen, idle_min)
     };
+    let (wake, woken) = channel::<()>();
     let tracker = Tracker {
         core: Arc::new(Mutex::new(TrackerCore::default())),
         chosen_s: Arc::new(AtomicU64::new(chosen)),
+        idle_min: Arc::new(AtomicU64::new(idle_min)),
+        wake,
         db: db.clone(),
     };
     let t = tracker.clone();
@@ -348,6 +377,7 @@ pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
                     let conn = lock(&t.db);
                     let mut core = lock(&t.core);
                     core.gap_limit_ms = gap_limit_ms(waited_s);
+                    core.idle_limit_s = t.idle_limit_min() * 60;
                     core.step(&conn, &device_id, db::now_ms(), obs).map(|s| (s, next))
                 }));
                 waited_s = match result {
@@ -366,7 +396,10 @@ pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
                         chosen
                     }
                 };
-                std::thread::sleep(Duration::from_secs(waited_s));
+                // Wait, unless a new interval was chosen (then look again at once).
+                if let Err(RecvTimeoutError::Disconnected) = woken.recv_timeout(Duration::from_secs(waited_s)) {
+                    std::thread::sleep(Duration::from_secs(waited_s));
+                }
             }
         })
         .expect("cannot start tracker thread");
@@ -457,6 +490,19 @@ mod tests {
         // Back at the keyboard: a new event.
         poll_range(&mut t, &c, 322_000, 330_000, 322_000, "Telegram", None);
         assert_eq!(events(&c, &mut t).len(), 2);
+    }
+
+    #[test]
+    fn idle_limit_follows_the_setting() {
+        let (c, mut t) = setup();
+        t.idle_limit_s = 2 * 60;
+        // 2.5 minutes without input: away with a 2-minute limit…
+        let s = poll_range(&mut t, &c, 0, 150_000, 0, "Telegram", None);
+        assert_eq!(s.state, "idle");
+        // …but not with the default 5 minutes.
+        let (c, mut t) = setup();
+        let s = poll_range(&mut t, &c, 0, 150_000, 0, "Telegram", None);
+        assert_eq!(s.state, "active");
     }
 
     #[test]

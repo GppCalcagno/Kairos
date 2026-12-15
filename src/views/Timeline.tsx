@@ -23,8 +23,6 @@ const FINE_SNAP_MS = 5 * MINUTE_MS;
 const COMPACT_KEY = "kairos.workHoursOnly";
 const ZOOM_KEY = "kairos.timelineZoom";
 const REFRESH_MS = 10_000;
-/** Same as SESSION_GAP_MS in summary.rs: a session that ended less than this ago may continue. */
-const SESSION_GAP_MS = 5 * MINUTE_MS;
 
 type Selection =
   | { kind: "session"; from: number; to: number; open: boolean }
@@ -60,6 +58,11 @@ export function Timeline({ day }: { day: Date }) {
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [loadedDay, setLoadedDay] = useState<number | null>(null);
+  // Session gap from Settings: a session that ended less than this ago may continue.
+  const [gapMs, setGapMs] = useState(5 * MINUTE_MS);
+  useEffect(() => {
+    api.trackingOptions().then((o) => setGapMs(o.session_gap_min * MINUTE_MS));
+  }, []);
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
 
@@ -382,7 +385,7 @@ export function Timeline({ day }: { day: Date }) {
               const label = dominantLabel(s, labels);
               const title = label ? labelText(label) : s.summary.headline || "Activity";
               const sub = label ? `${s.summary.headline} · ${fmtDuration(s.summary.active_ms)}` : fmtDuration(s.summary.active_ms);
-              const open = today && now - s.end_ms < SESSION_GAP_MS;
+              const open = today && now - s.end_ms < gapMs;
               return (
                 <div
                   key={s.start_ms}

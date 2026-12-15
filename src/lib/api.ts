@@ -101,6 +101,8 @@ export type Dashboard = {
 
 export type AutostartReply = { available: boolean; enabled: boolean };
 
+export type TrackingOptions = { interval_s: number; idle_limit_min: number; session_gap_min: number };
+
 export type DeviceInfo = { device_id: string; name: string; last_seen_ms: number };
 
 export type SyncStatus = {
@@ -135,8 +137,10 @@ export const api = {
   deleteLabel: (id: string) => invoke<void>("delete_label", { id }),
   /** `bounds`: local midnights, N days → N+1 values. */
   dashboard: (bounds: number[]) => invoke<Dashboard>("get_dashboard", { bounds }),
-  getTrackingInterval: () => invoke<number>("get_tracking_interval"),
+  trackingOptions: () => invoke<TrackingOptions>("get_tracking_options"),
   setTrackingInterval: (seconds: number) => invoke<void>("set_tracking_interval", { seconds }),
+  setIdleLimit: (minutes: number) => invoke<void>("set_idle_limit", { minutes }),
+  setSessionGap: (minutes: number) => invoke<void>("set_session_gap", { minutes }),
   getAutostart: () => invoke<AutostartReply>("get_autostart"),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   syncStatus: () => invoke<SyncStatus>("get_sync_status"),

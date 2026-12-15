@@ -1,7 +1,7 @@
 // App settings: start at login, sync, and advanced options (tracking interval,
 // data folder, raw events).
 import { useEffect, useState } from "react";
-import { api, type AutostartReply, type SyncStatus, type TrackerStatus } from "../lib/api";
+import { api, type AutostartReply, type SyncStatus, type TrackerStatus, type TrackingOptions } from "../lib/api";
 import { everyWhileVisible, fmtClock, fmtDate, fmtDay, isToday, nextDay, prevDay, startOfDay } from "../lib/format";
 import { RawEvents } from "./RawEvents";
 
@@ -10,6 +10,9 @@ const INTERVALS: { s: number; label: string; note: string }[] = [
   { s: 5, label: "5 s", note: "Balanced. A switch can be noticed up to 5 seconds late; visits shorter than that may be merged into the previous app." },
   { s: 10, label: "10 s", note: "Lightest on battery. Switches can be up to 10 seconds late and very short visits are missed." },
 ];
+
+const IDLE_CHOICES_MIN = [2, 5, 10, 15];
+const GAP_CHOICES_MIN = [2, 5, 10, 15];
 
 function when(ms: number): string {
   return isToday(new Date(ms)) ? `today ${fmtClock(ms)}` : `${fmtDate(ms)} ${fmtClock(ms)}`;
@@ -20,21 +23,24 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
   const [error, setError] = useState<string | null>(null);
 
   const [sync, setSync] = useState<SyncStatus | null>(null);
-  const [interval, setIntervalChoice] = useState<number | null>(null);
+  const [options, setOptions] = useState<TrackingOptions | null>(null);
+  const interval = options?.interval_s;
   const [rawDay, setRawDay] = useState(() => startOfDay(new Date()));
 
   useEffect(() => {
     api.getAutostart().then(setAutostart);
-    api.getTrackingInterval().then(setIntervalChoice);
+    api.trackingOptions().then(setOptions);
     const load = () => api.syncStatus().then(setSync);
     load();
     return everyWhileVisible(load, 1500);
   }, []);
 
-  const chooseInterval = async (s: number) => {
-    await api.setTrackingInterval(s);
-    setIntervalChoice(s);
+  // Each choice is saved, then read back so the buttons show what is really in use.
+  const choose = async (save: Promise<void>) => {
+    await save;
+    setOptions(await api.trackingOptions());
   };
+  const chooseInterval = (s: number) => choose(api.setTrackingInterval(s));
   const chosen = INTERVALS.find((i) => i.s === interval);
 
   const toggle = async () => {
@@ -158,6 +164,44 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
                 </>
               )}
             </p>
+          </div>
+
+          <div className="setting-block">
+            <div className="setting-title">Away after</div>
+            <div className="hint">
+              With no keyboard or mouse input for this long, Kairos stops counting and ends the activity at your last
+              input. During calls (Zoom, Meet, Teams) and videos (YouTube…) the limit is 90 minutes. Applies from now on.
+            </div>
+            <div className="tabs interval-tabs">
+              {IDLE_CHOICES_MIN.map((m) => (
+                <button
+                  key={m}
+                  className={options?.idle_limit_min === m ? "on" : ""}
+                  onClick={() => choose(api.setIdleLimit(m))}
+                >
+                  {m} min
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="setting-block">
+            <div className="setting-title">Session gap</div>
+            <div className="hint">
+              A pause longer than this starts a new session in the timeline. Shorter gives more, smaller sessions; longer
+              joins them across short breaks. Sessions are not stored, so past days are regrouped too.
+            </div>
+            <div className="tabs interval-tabs">
+              {GAP_CHOICES_MIN.map((m) => (
+                <button
+                  key={m}
+                  className={options?.session_gap_min === m ? "on" : ""}
+                  onClick={() => choose(api.setSessionGap(m))}
+                >
+                  {m} min
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="setting-block">

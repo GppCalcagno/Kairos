@@ -178,6 +178,13 @@ pub fn context_for(app: &str, title: &str, url: Option<&str>) -> Option<Context>
 
 /// "Passive" activity: calls and videos, where no keyboard/mouse input is normal.
 /// For these the idle limit is much longer, so meetings are not cut.
+/// The URL without its query string and fragment (from the first `?` or `#`):
+/// less data stored and synced, and no search terms or tokens. Sites are told
+/// apart by the host alone, so nothing else changes.
+pub fn strip_query(url: &str) -> String {
+    url.split(['?', '#']).next().unwrap_or(url).to_string()
+}
+
 pub fn is_passive(app: &str, url: Option<&str>) -> bool {
     if matches!(app, "Zoom" | "Teams" | "FaceTime" | "Webex") {
         return true;
@@ -293,5 +300,12 @@ mod tests {
         assert!(is_passive("Safari", Some("https://m.youtube.com/watch?v=1")));
         assert!(!is_passive("Chrome", Some("https://github.com")));
         assert!(!is_passive("VS Code", None));
+    }
+
+    #[test]
+    fn urls_lose_query_and_fragment() {
+        assert_eq!(strip_query("https://www.google.com/search?q=secret&hl=it"), "https://www.google.com/search");
+        assert_eq!(strip_query("https://docs.google.com/document/d/abc/edit#heading=h.1"), "https://docs.google.com/document/d/abc/edit");
+        assert_eq!(strip_query("https://github.com/GppCalcagno/Kairos"), "https://github.com/GppCalcagno/Kairos");
     }
 }

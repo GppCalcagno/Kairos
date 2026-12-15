@@ -11,8 +11,10 @@ use crate::db::EventRow;
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// A pause longer than this starts a new session.
-pub const SESSION_GAP_MS: i64 = 5 * 60 * 1000;
+/// A pause longer than the session gap starts a new session. The user picks it
+/// in Settings (minutes); this is the default.
+pub const DEFAULT_SESSION_GAP_MIN: u64 = 5;
+pub const SESSION_GAP_CHOICES_MIN: [u64; 4] = [2, 5, 10, 15];
 /// At most this many items per level; the rest goes into "other".
 const MAX_ITEMS: usize = 5;
 /// An item is shown on its own only if it lasts at least this long…
@@ -72,12 +74,12 @@ fn clip(events: &[EventRow], from: i64, to: i64) -> Vec<EventRow> {
 }
 
 /// Groups activity in [from, to) into sessions, each with its summary.
-pub fn sessions(events: &[EventRow], from: i64, to: i64) -> Vec<Session> {
+pub fn sessions(events: &[EventRow], from: i64, to: i64, gap_ms: i64) -> Vec<Session> {
     let events = clip(events, from, to);
     let mut groups: Vec<Vec<EventRow>> = Vec::new();
     let mut last_end = i64::MIN;
     for e in events {
-        if groups.is_empty() || e.start_ms - last_end > SESSION_GAP_MS {
+        if groups.is_empty() || e.start_ms - last_end > gap_ms {
             groups.push(Vec::new());
         }
         last_end = last_end.max(e.end_ms);
@@ -213,13 +215,13 @@ fn headline(apps: &[Item], active_ms: i64) -> String {
 /// `sessions` must be computed from the label start to now. The label follows
 /// the session that begins at (or within a gap of) its start. Returns the end
 /// and whether the session is over, i.e. the end can be stored for good.
-pub fn open_label_end(label_start: i64, sessions: &[Session], now: i64) -> (i64, bool) {
+pub fn open_label_end(label_start: i64, sessions: &[Session], now: i64, gap_ms: i64) -> (i64, bool) {
     match sessions
         .iter()
-        .find(|s| s.end_ms >= label_start && s.start_ms - label_start <= SESSION_GAP_MS)
+        .find(|s| s.end_ms >= label_start && s.start_ms - label_start <= gap_ms)
     {
-        Some(s) => (s.end_ms, now - s.end_ms > SESSION_GAP_MS),
-        None => (label_start, now - label_start > SESSION_GAP_MS),
+        Some(s) => (s.end_ms, now - s.end_ms > gap_ms),
+        None => (label_start, now - label_start > gap_ms),
     }
 }
 
@@ -249,6 +251,9 @@ mod tests {
         Some(("site", n))
     }
 
+    /// The default session gap (5 minutes).
+    const GAP: i64 = DEFAULT_SESSION_GAP_MIN as i64 * MIN;
+
     #[test]
     fn sessions_split_on_long_gaps_only() {
         let evs = vec![
@@ -256,17 +261,19 @@ mod tests {
             ev(13, 20, "Chrome", site("github.com")), // 3-minute gap: same session
             ev(30, 40, "Telegram", None),             // 10-minute gap: new session
         ];
-        let s = sessions(&evs, 0, 24 * 60 * MIN);
+        let s = sessions(&evs, 0, 24 * 60 * MIN, GAP);
         assert_eq!(s.len(), 2);
         assert_eq!((s[0].start_ms, s[0].end_ms), (0, 20 * MIN));
         assert_eq!(s[0].summary.active_ms, 17 * MIN);
         assert_eq!((s[1].start_ms, s[1].end_ms), (30 * MIN, 40 * MIN));
+        // With a 15-minute gap the 10-minute pause no longer splits the session.
+        assert_eq!(sessions(&evs, 0, 24 * 60 * MIN, 15 * MIN).len(), 1);
     }
 
     #[test]
     fn sessions_are_clipped_to_the_day() {
         let evs = vec![ev(-30, 30, "VS Code", ws("robopack"))];
-        let s = sessions(&evs, 0, 24 * 60 * MIN);
+        let s = sessions(&evs, 0, 24 * 60 * MIN, GAP);
         assert_eq!(s.len(), 1);
         assert_eq!((s[0].start_ms, s[0].end_ms), (0, 30 * MIN));
         assert_eq!(s[0].summary.active_ms, 30 * MIN);
@@ -341,17 +348,17 @@ mod tests {
     fn open_label_follows_its_session() {
         let evs = vec![ev(0, 30, "VS Code", ws("robopack")), ev(32, 50, "Chrome", site("github.com"))];
         // Still working at minute 51: the label reaches the last activity, not closed yet.
-        let s = sessions(&evs, 0, 51 * MIN);
-        assert_eq!(open_label_end(0, &s, 51 * MIN), (50 * MIN, false));
+        let s = sessions(&evs, 0, 51 * MIN, GAP);
+        assert_eq!(open_label_end(0, &s, 51 * MIN, GAP), (50 * MIN, false));
         // At minute 60 the session is over (10 min without activity): close it at 50.
-        assert_eq!(open_label_end(0, &s, 60 * MIN), (50 * MIN, true));
+        assert_eq!(open_label_end(0, &s, 60 * MIN, GAP), (50 * MIN, true));
         // A later session does not extend the label.
         let evs2 = [evs.clone(), vec![ev(70, 80, "Telegram", None)]].concat();
-        let s2 = sessions(&evs2, 0, 81 * MIN);
-        assert_eq!(open_label_end(0, &s2, 81 * MIN), (50 * MIN, true));
+        let s2 = sessions(&evs2, 0, 81 * MIN, GAP);
+        assert_eq!(open_label_end(0, &s2, 81 * MIN, GAP), (50 * MIN, true));
         // No activity at all after the start.
-        assert_eq!(open_label_end(100 * MIN, &[], 101 * MIN), (100 * MIN, false));
-        assert_eq!(open_label_end(100 * MIN, &[], 120 * MIN), (100 * MIN, true));
+        assert_eq!(open_label_end(100 * MIN, &[], 101 * MIN, GAP), (100 * MIN, false));
+        assert_eq!(open_label_end(100 * MIN, &[], 120 * MIN, GAP), (100 * MIN, true));
     }
 
     #[test]
@@ -361,6 +368,6 @@ mod tests {
         assert_eq!((s.first_ms, s.last_ms), (None, None));
         assert!(s.apps.is_empty());
         assert_eq!(s.headline, "");
-        assert!(sessions(&[], 0, 60 * MIN).is_empty());
+        assert!(sessions(&[], 0, 60 * MIN, GAP).is_empty());
     }
 }

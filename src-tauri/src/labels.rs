@@ -46,10 +46,11 @@ fn clean(description: Option<&str>) -> Option<String> {
 /// current end of those still open.
 pub fn resolve_open(conn: &Connection, now: i64) -> R<HashMap<String, i64>> {
     let mut open_ends = HashMap::new();
+    let gap = db::session_gap_ms(conn);
     for l in db::open_labels(conn).map_err(err)? {
         let events = db::events_between(conn, l.start_ms, now + 1).map_err(err)?;
-        let sessions = summary::sessions(&events, l.start_ms, now + 1);
-        let (end, closed) = summary::open_label_end(l.start_ms, &sessions, now);
+        let sessions = summary::sessions(&events, l.start_ms, now + 1, gap);
+        let (end, closed) = summary::open_label_end(l.start_ms, &sessions, now, gap);
         if closed {
             db::set_label_end(conn, &l.id, end).map_err(err)?;
         } else {

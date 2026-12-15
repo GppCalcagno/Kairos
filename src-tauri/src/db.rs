@@ -310,6 +310,22 @@ pub fn labels_between(conn: &Connection, from_ms: i64, to_ms: i64) -> rusqlite::
     rows.collect()
 }
 
+/// A setting in minutes, if it is one of `choices`; otherwise `default`.
+pub fn minutes_setting(conn: &Connection, key: &str, choices: &[u64], default: u64) -> u64 {
+    get_setting(conn, key)
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .filter(|m| choices.contains(m))
+        .unwrap_or(default)
+}
+
+/// The session gap chosen in Settings, in ms.
+pub fn session_gap_ms(conn: &Connection) -> i64 {
+    use crate::summary::{DEFAULT_SESSION_GAP_MIN, SESSION_GAP_CHOICES_MIN};
+    minutes_setting(conn, "session_gap_min", &SESSION_GAP_CHOICES_MIN, DEFAULT_SESSION_GAP_MIN) as i64 * 60_000
+}
+
 /// Start times of the labels created, edited or deleted since `since_ms`.
 pub fn labels_changed_since(conn: &Connection, since_ms: i64) -> rusqlite::Result<Vec<i64>> {
     conn.prepare("SELECT start_ms FROM time_entries WHERE updated_at >= ?1")?

@@ -52,7 +52,7 @@ fn get_events(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<db
 fn get_sessions(state: State<AppState>, from_ms: i64, to_ms: i64) -> Result<Vec<summary::Session>, String> {
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let events = db::events_between(&conn, from_ms, to_ms).map_err(|e| e.to_string())?;
-    Ok(summary::sessions(&events, from_ms, to_ms))
+    Ok(summary::sessions(&events, from_ms, to_ms, db::session_gap_ms(&conn)))
 }
 
 /// Summary of any time range: a whole day, or a range selected on the timeline.
@@ -180,9 +180,36 @@ fn get_dashboard(state: State<AppState>, bounds: Vec<i64>) -> Result<dashboard::
 
 // ---------- Tracking interval ----------
 
+#[derive(Serialize)]
+struct TrackingOptions {
+    interval_s: u64,
+    idle_limit_min: u64,
+    session_gap_min: u64,
+}
+
 #[tauri::command]
-fn get_tracking_interval(state: State<AppState>) -> u64 {
-    state.tracker.interval_s()
+fn get_tracking_options(state: State<AppState>) -> TrackingOptions {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    TrackingOptions {
+        interval_s: state.tracker.interval_s(),
+        idle_limit_min: state.tracker.idle_limit_min(),
+        session_gap_min: (db::session_gap_ms(&conn) / 60_000) as u64,
+    }
+}
+
+#[tauri::command]
+fn set_idle_limit(state: State<AppState>, minutes: u64) -> Result<(), String> {
+    state.tracker.set_idle_limit_min(minutes)
+}
+
+/// Sessions are computed on the fly, so a new gap also regroups past days.
+#[tauri::command]
+fn set_session_gap(state: State<AppState>, minutes: u64) -> Result<(), String> {
+    if !summary::SESSION_GAP_CHOICES_MIN.contains(&minutes) {
+        return Err(format!("Session gap must be one of {:?} minutes.", summary::SESSION_GAP_CHOICES_MIN));
+    }
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    db::set_setting(&conn, "session_gap_min", &minutes.to_string()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -367,7 +394,9 @@ pub fn run() {
             delete_label,
             get_dashboard,
             get_sync_status,
-            get_tracking_interval,
+            get_tracking_options,
+            set_idle_limit,
+            set_session_gap,
             set_tracking_interval,
             sync_connect,
             sync_now,

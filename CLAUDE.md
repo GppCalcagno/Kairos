@@ -96,16 +96,16 @@ Out of scope: automatic categorization, analysis/insights inside the app, import
 ```
 
 **Tracker flow** (`src-tauri/src/tracker/mod.rs`):
-1. At an **adaptive interval** read the foreground window and compute its **context**: site domain for browsers, workspace name for VS Code / Cursor (see §4). Interval: the user's choice **2 / 5 / 10 s** (Settings → Advanced, default 2); on battery at least 4 s; away (no input ≥ 60 s), locked or no window: 10 s (`tracker::next_interval_s`, tested). The sleep-detection gap scales with the interval (`gap_limit_ms`). The browser URL is re-read only when the tab title changes (or every 60 s).
+1. At an **adaptive interval** read the foreground window and compute its **context**: site domain for browsers, workspace name for VS Code / Cursor (see §4). Interval: the user's choice **2 / 5 / 10 s** (Settings → Advanced, default 2; a new choice applies at once: the loop waits on a channel that `set_interval_s` wakes); on battery at least 4 s; away (no input ≥ 60 s), locked or no window: 10 s (`tracker::next_interval_s`, tested). The sleep-detection gap scales with the interval (`gap_limit_ms`). The browser URL is re-read only when the tab title changes (or every 60 s), and stored **without query string and fragment** (`context::strip_query`, decided 2026-12-15): less data, no search terms or tokens; sites only need the host.
 2. If app and context are unchanged, **extend** the current event (*heartbeat*) in memory; otherwise start a new one, contiguous with the previous. The open event is **written to SQLite every 30 s** and at every change/pause/quit (`flush` on tray Quit and `RunEvent::Exit`). A few hundred rows per day.
 3. **Automatic pause** when:
-   - idle for more than 5 minutes: the event end is **back-dated** to the last input;
+   - idle for more than the **idle limit** (Settings → Advanced "Away after": 2 / 5 / 10 / 15 min, default 5, setting `idle_limit_min`): the event end is **back-dated** to the last input;
    - screen locked (also when the lock screen app — `loginwindow` / `LockApp` — is in front);
    - computer asleep: two polls more than 15 s apart → the event ends at the last poll.
 4. **"No foreground window"** for less than 10 s (happens while switching apps) does not interrupt the event.
 5. **Idle exceptions**: with Zoom/Meet/Teams in front, or a video site (YouTube…), the idle limit is 90 minutes, so calls aren't cut.
 6. **Coming back from a long pause** (> 15 min), a notification asks whether to record that time as an entry (e.g. meeting). Ignored → nothing happens. *(step 7)*
-7. **Sessions** are computed on the fly, never stored: events separated by less than N minutes (default 5).
+7. **Sessions** are computed on the fly, never stored: events separated by less than the **session gap** (Settings → Advanced: 2 / 5 / 10 / 15 min, default 5, setting `session_gap_min`, read via `db::session_gap_ms`). Changing it regroups past days too.
 
 ---
 
@@ -225,7 +225,7 @@ CREATE TABLE activity_events (
   end_ms       INTEGER NOT NULL,
   app          TEXT NOT NULL,     -- normalized name: "VS Code", "Chrome"
   title        TEXT,              -- raw title (debug)
-  url          TEXT,              -- raw URL
+  url          TEXT,              -- URL without ?query and #fragment (older rows may have them)
   context_kind TEXT,              -- NULL | 'site' | 'workspace'
   context      TEXT               -- "reddit.com" | "robopack"
 );
@@ -327,7 +327,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 4. **Dashboard** with period selector. ← **done**
 5. ~~Import/export~~: dropped (see §7).
 6. **Google Drive sync**. ← **implemented**, to be tested with the user's Google Cloud OAuth client
-7. **Polish**: notification when back from idle, more settings (idle limits, session gap). *(Settings tab with "Start at login" already done.)*
+7. **Polish**: notification when back from idle. *(Done: Settings tab with start at login, tracking interval, idle limit and session gap.)*
    - **Timeline zoom** ← **done**: "−"/"+" buttons in the timeline header (1× to 6×, remembered). Zooming keeps the selected session/range (or the middle of the view) in place; from 2× the drag snaps to 5 minutes and dashed half-hour lines appear.
 
 ---
