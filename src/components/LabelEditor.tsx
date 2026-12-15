@@ -1,6 +1,6 @@
 // Labels for a session or a selected range. One label per moment: a new label can
 // only cover the free (unlabeled) part of the target. Every label has one project.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type Label, type LabelSource, type Project } from "../lib/api";
 import { useProjectTone } from "../lib/colors";
 import { MINUTE_MS, fmtClock } from "../lib/format";
@@ -43,9 +43,19 @@ export function LabelEditor({ target, labels, projects, onChanged }: Props) {
   const gap = gaps.reduce<(typeof gaps)[number] | null>((best, g) => (!best || g.to - g.from > best.to - best.from ? g : best), null);
   const followsSession = !!gap && target.open && gap.to === target.to;
 
-  // null = list; "new" = new label; Label = editing it.
+  // null = list; "new" = new label; Label = editing it. (The editor is re-created
+  // for each selection, so this starts fresh every time.)
   const [editing, setEditing] = useState<Label | "new" | null>(labels.length ? null : "new");
-  useEffect(() => setEditing(labels.length ? null : "new"), [target.from, target.to, labels.length]);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (action: () => Promise<void>) => {
+    setError(null);
+    try {
+      await action();
+      onChanged();
+    } catch (e) {
+      setError(String(e).replace(/^Error: /, ""));
+    }
+  };
 
   const byId = new Map(projects.map((p) => [p.id, p]));
   const tone = useProjectTone();
@@ -83,10 +93,7 @@ export function LabelEditor({ target, labels, projects, onChanged }: Props) {
               <button
                 className="link"
                 title="Stop this label here, so the rest of the session can get another one"
-                onClick={async () => {
-                  await api.endLabelNow(l.id);
-                  onChanged();
-                }}
+                onClick={() => act(() => api.endLabelNow(l.id))}
               >
                 End now
               </button>
@@ -96,10 +103,7 @@ export function LabelEditor({ target, labels, projects, onChanged }: Props) {
             </button>
             <button
               className="link danger"
-              onClick={async () => {
-                await api.deleteLabel(l.id);
-                onChanged();
-              }}
+              onClick={() => act(() => api.deleteLabel(l.id))}
             >
               Remove
             </button>
@@ -137,6 +141,7 @@ export function LabelEditor({ target, labels, projects, onChanged }: Props) {
         </button>
       )}
       {!gap && editing === null && labels.length > 0 && <p className="hint">This time is fully labeled.</p>}
+      {error && <p className="error">{error}</p>}
     </div>
   );
 }

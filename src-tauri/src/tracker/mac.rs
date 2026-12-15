@@ -34,6 +34,15 @@ unsafe extern "C" {
     fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+}
+
+/// Seconds since the last keyboard/mouse input (any app).
+pub fn idle_seconds() -> u64 {
+    const HID_SYSTEM_STATE: i32 = 1;
+    const ANY_INPUT: u32 = !0;
+    let s = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
+    if s.is_finite() && s > 0.0 { s as u64 } else { 0 }
 }
 
 pub fn active_window() -> Option<RawWindow> {
@@ -49,11 +58,11 @@ pub fn is_screen_locked() -> bool {
             return false;
         }
         let dict: CFDictionary<CFString, CFType> = CFDictionary::wrap_under_create_rule(d);
-        let key = CFString::from_static_string("CGSSessionScreenIsLocked");
-        dict.find(&key)
-            .and_then(|v| v.downcast::<CFBoolean>())
-            .map(bool::from)
-            .unwrap_or(false)
+        let flag = |key: &'static str| {
+            dict.find(CFString::from_static_string(key)).and_then(|v| v.downcast::<CFBoolean>()).map(bool::from)
+        };
+        // Locked, or another user has the screen (fast user switching).
+        flag("CGSSessionScreenIsLocked").unwrap_or(false) || flag("kCGSSessionOnConsoleKey") == Some(false)
     }
 }
 
@@ -97,14 +106,17 @@ fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    // Read the output while it runs: a long URL could otherwise fill the pipe
+    // and block the child until the timeout.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut stdout, &mut s).ok().map(|_| s)
+    });
     let start = Instant::now();
     loop {
         match child.try_wait().ok()? {
-            Some(status) if status.success() => {
-                let mut s = String::new();
-                std::io::Read::read_to_string(child.stdout.as_mut()?, &mut s).ok()?;
-                return Some(s);
-            }
+            Some(status) if status.success() => return reader.join().ok().flatten(),
             Some(_) => return None,
             None if start.elapsed() > timeout => {
                 let _ = child.kill();

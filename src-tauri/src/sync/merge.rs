@@ -5,8 +5,8 @@
 //!   (deleted ones included as tombstones). Merged record by record: the most
 //!   recent `updated_at` wins (last-write-wins).
 //! - `activity-<device>-<YYYY-MM-DD>.json.gz`: one UTC day of that computer's
-//!   activity. Events are never edited elsewhere, so merging is "insert, or keep
-//!   the longest end" (the last event of the day may still have been growing).
+//!   activity. Only the owner ever changes its events, so merging is "insert, or
+//!   take the owner's end" (it grows while in use, and shrinks when idle is back-dated).
 
 use crate::db::EventRow;
 use rusqlite::{params, Connection};
@@ -69,31 +69,13 @@ pub fn activity_file_name(device_id: &str, day: &str) -> String {
 
 /// "YYYY-MM-DD" (UTC) of a Unix-ms instant. Days are only used to split files.
 pub fn utc_day(ms: i64) -> String {
-    // Days → civil date (Howard Hinnant's algorithm).
-    let z = ms.div_euclid(DAY_MS) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02}")
+    chrono::DateTime::from_timestamp_millis(ms).map(|t| t.date_naive().to_string()).unwrap_or_default()
 }
 
 /// Start of a UTC day in Unix ms ("YYYY-MM-DD" → ms).
 pub fn utc_day_start(day: &str) -> Option<i64> {
-    let mut it = day.split('-').map(|p| p.parse::<i64>().ok());
-    let (y, m, d) = (it.next()??, it.next()??, it.next()??);
-    // Civil date → days (inverse of the above).
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some((era * 146_097 + doe - 719_468) * DAY_MS)
+    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis())
 }
 
 // ---------- Export (this computer → files) ----------
@@ -227,7 +209,7 @@ pub fn import_activity(conn: &Connection, file: &ActivityFile, own_device_id: &s
         changed += tx.execute(
             "INSERT INTO activity_events (id, device_id, start_ms, end_ms, app, title, url, context_kind, context)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-             ON CONFLICT(id) DO UPDATE SET end_ms = excluded.end_ms WHERE excluded.end_ms > activity_events.end_ms",
+             ON CONFLICT(id) DO UPDATE SET end_ms = excluded.end_ms WHERE excluded.end_ms <> activity_events.end_ms",
             params![e.id, e.device_id, e.start_ms, e.end_ms, e.app, e.title, e.url, e.context_kind, e.context],
         )?;
     }
@@ -327,11 +309,18 @@ mod tests {
         assert_eq!(import_activity(&win, &file, "win").unwrap(), 1);
         assert_eq!(import_activity(&win, &file, "win").unwrap(), 0); // idempotent
 
-        // The event kept growing on the Mac: the longer end wins.
+        // The event kept growing on the Mac: the new end arrives.
         db::set_event_end(&mac, &id, day_start + 9000).unwrap();
         let file = export_activity_day(&mac, "mac", "2026-12-13").unwrap();
         assert_eq!(import_activity(&win, &file, "win").unwrap(), 1);
         assert_eq!(db::events_between(&win, 0, i64::MAX).unwrap()[0].end_ms, day_start + 9000);
+
+        // Then the Mac moved the end back to the last input (the user had left):
+        // the computer that owns the event is right, also when the end shrinks.
+        db::set_event_end(&mac, &id, day_start + 4000).unwrap();
+        let file = export_activity_day(&mac, "mac", "2026-12-13").unwrap();
+        assert_eq!(import_activity(&win, &file, "win").unwrap(), 1);
+        assert_eq!(db::events_between(&win, 0, i64::MAX).unwrap()[0].end_ms, day_start + 4000);
 
         // A computer never imports its own activity back.
         assert_eq!(import_activity(&mac, &file, "mac").unwrap(), 0);

@@ -8,7 +8,6 @@ use crate::db::{self, EventRow};
 use crate::labels::{self, LabelView};
 use crate::summary::Item;
 use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
-use rusqlite::Connection;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -195,9 +194,9 @@ where
     }
 }
 
-/// The recap of one local week, from the database.
+/// The recap of one local week, from the database (held only while reading).
 pub fn for_week(
-    conn: &Connection,
+    db: &db::Db,
     monday: NaiveDate,
     devices: &HashMap<String, String>,
     written_by: &str,
@@ -205,9 +204,12 @@ pub fn for_week(
 ) -> Result<Recap, String> {
     let bounds = week_bounds(&Local, monday);
     let (from, to) = (bounds[0], bounds[7]);
-    let events = db::events_between(conn, from, to).map_err(|e| e.to_string())?;
-    let labels = labels::list(conn, from, to, now_ms)?;
-    let projects = db::list_projects(conn).map_err(|e| e.to_string())?.into_iter().map(|p| (p.id, p.name)).collect();
+    let (events, labels, projects) = {
+        let conn = db.lock().unwrap_or_else(|e| e.into_inner());
+        let projects: HashMap<String, String> =
+            db::list_projects(&conn).map_err(|e| e.to_string())?.into_iter().map(|p| (p.id, p.name)).collect();
+        (db::events_between(&conn, from, to).map_err(|e| e.to_string())?, labels::list(&conn, from, to, now_ms)?, projects)
+    };
     Ok(build(&Local, monday, &events, &labels, &projects, devices, written_by, now_ms))
 }
 

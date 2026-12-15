@@ -24,7 +24,7 @@ use crate::db::{self, Db, NewEvent};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -73,7 +73,9 @@ pub enum Observation {
 /// How long to wait before the next look.
 pub fn next_interval_s(chosen_s: u64, on_battery: bool, obs: &Observation) -> u64 {
     let away = match obs {
-        Observation::Locked | Observation::NoWindow => true,
+        Observation::Locked => true,
+        // Usually a blip while switching app: keep the normal pace so the new app is seen quickly.
+        Observation::NoWindow => false,
         Observation::Window { app, idle_s, .. } => is_lock_screen(app) || *idle_s >= AWAY_AFTER_IDLE_S,
     };
     if away {
@@ -109,6 +111,10 @@ struct OpenEvent {
     last_ms: i64,
     /// End currently stored in the database.
     saved_ms: i64,
+    /// A call or video (longer idle limit, see `is_passive`).
+    passive: bool,
+    /// Last keyboard/mouse input, as of the last poll.
+    last_input_ms: i64,
 }
 
 pub struct TrackerCore {
@@ -141,6 +147,18 @@ impl TrackerCore {
         Ok(())
     }
 
+    /// The screen got locked: if there had already been a minute without input
+    /// (auto-lock, display sleep), the user left at the last input, so the event
+    /// ends there; otherwise (locked by hand) at the last poll. Calls and videos
+    /// end at the last poll.
+    fn close_for_lock(&mut self, conn: &Connection) -> rusqlite::Result<()> {
+        let end = self.open.as_ref().map(|o| {
+            let away = o.last_ms - o.last_input_ms >= AWAY_AFTER_IDLE_S as i64 * 1000;
+            if away && !o.passive { o.last_input_ms.min(o.last_ms) } else { o.last_ms }
+        });
+        self.close(conn, end)
+    }
+
     /// Writes the open event's end to the database (before quitting, or in tests).
     pub fn flush(&mut self, conn: &Connection) -> rusqlite::Result<()> {
         if let Some(o) = &mut self.open
@@ -160,11 +178,11 @@ impl TrackerCore {
 
         let (app, title, url, idle_s) = match obs {
             Observation::Window { app, .. } if is_lock_screen(&app) => {
-                self.close(conn, None)?;
+                self.close_for_lock(conn)?;
                 return Ok(status("locked", 0));
             }
             Observation::Locked => {
-                self.close(conn, None)?;
+                self.close_for_lock(conn)?;
                 return Ok(status("locked", 0));
             }
             Observation::NoWindow => {
@@ -178,11 +196,23 @@ impl TrackerCore {
             Observation::Window { app, title, url, idle_s } => (app, title, url, idle_s),
         };
 
-        let limit = if is_passive(&app, url.as_deref()) { PASSIVE_IDLE_LIMIT_S } else { self.idle_limit_s };
-        if idle_s > limit {
-            // Away: the event really ended when the last input happened.
-            let last_input = now - (idle_s as i64) * 1000;
-            let end = self.open.as_ref().map(|o| last_input.min(o.last_ms));
+        let passive = is_passive(&app, url.as_deref());
+        let limit = |passive: bool| if passive { PASSIVE_IDLE_LIMIT_S } else { self.idle_limit_s } as i64 * 1000;
+        let idle_ms = idle_s as i64 * 1000;
+        let last_input = now - idle_ms;
+        if idle_ms > limit(passive) {
+            let end = self.open.as_ref().map(|o| {
+                if idle_ms <= limit(o.passive) {
+                    // The open event was still within its own limit (e.g. a call that
+                    // ended, then another app came to the front): it ends at the last poll.
+                    o.last_ms
+                } else {
+                    // Away: the event really ended at the last input. Never before the
+                    // limit allows: the user was within it at the last poll (this also
+                    // guards against a bogus idle value from the OS).
+                    last_input.max(o.last_ms - limit(o.passive)).min(o.last_ms)
+                }
+            });
             self.close(conn, end)?;
             return Ok(status("idle", idle_s));
         }
@@ -193,6 +223,7 @@ impl TrackerCore {
         match &mut self.open {
             Some(o) if o.app == app && o.context == ctx_value => {
                 o.last_ms = now;
+                o.last_input_ms = last_input;
                 if now - o.saved_ms >= FLUSH_MS {
                     db::set_event_end(conn, &o.id, now)?;
                     o.saved_ms = now;
@@ -219,6 +250,8 @@ impl TrackerCore {
                     start_ms: now,
                     last_ms: now,
                     saved_ms: now,
+                    passive,
+                    last_input_ms: last_input,
                 });
             }
         }
@@ -234,6 +267,18 @@ impl TrackerCore {
             ..Default::default()
         })
     }
+}
+
+/// Tab title without a leading unread counter like "(3) ", so a ticking counter
+/// (chats, mail) doesn't re-read the URL on every poll.
+fn title_key(title: &str) -> &str {
+    if let Some((n, rest)) = title.strip_prefix('(').and_then(|t| t.split_once(") "))
+        && !n.is_empty()
+        && n.chars().all(|c| c.is_ascii_digit() || c == '+')
+    {
+        return rest;
+    }
+    title
 }
 
 fn status(state: &str, idle_s: u64) -> Status {
@@ -257,17 +302,17 @@ impl Observer {
         let app = normalize_app(&w.app_name, &w.process_path);
         let url = if is_browser(&app) {
             match &self.url_cache {
-                Some((a, t, u, at)) if *a == app && *t == w.title && at.elapsed() < URL_REFRESH => u.clone(),
+                Some((a, t, u, at)) if *a == app && t == title_key(&w.title) && at.elapsed() < URL_REFRESH => u.clone(),
                 _ => {
                     let u = platform::browser_url(&app).map(|u| crate::context::strip_query(&u));
-                    self.url_cache = Some((app.clone(), w.title.clone(), u.clone(), Instant::now()));
+                    self.url_cache = Some((app.clone(), title_key(&w.title).to_string(), u.clone(), Instant::now()));
                     u
                 }
             }
         } else {
             None
         };
-        let idle_s = user_idle::UserIdle::get_time().map(|i| i.as_seconds()).unwrap_or(0);
+        let idle_s = platform::idle_seconds();
         Observation::Window { app, title: w.title, url, idle_s }
     }
 }
@@ -372,11 +417,14 @@ pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
                 let chosen = t.interval_s();
                 // A bug in one poll must never stop tracking for the rest of the day.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    // A slow look (e.g. a browser slow to give its URL) is not sleep.
+                    let looked = Instant::now();
                     let obs = observer.observe();
+                    let look_ms = looked.elapsed().as_millis() as i64;
                     let next = next_interval_s(chosen, on_battery, &obs);
                     let conn = lock(&t.db);
                     let mut core = lock(&t.core);
-                    core.gap_limit_ms = gap_limit_ms(waited_s);
+                    core.gap_limit_ms = gap_limit_ms(waited_s) + look_ms;
                     core.idle_limit_s = t.idle_limit_min() * 60;
                     core.step(&conn, &device_id, db::now_ms(), obs).map(|s| (s, next))
                 }));
@@ -397,9 +445,7 @@ pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
                     }
                 };
                 // Wait, unless a new interval was chosen (then look again at once).
-                if let Err(RecvTimeoutError::Disconnected) = woken.recv_timeout(Duration::from_secs(waited_s)) {
-                    std::thread::sleep(Duration::from_secs(waited_s));
-                }
+                let _ = woken.recv_timeout(Duration::from_secs(waited_s));
             }
         })
         .expect("cannot start tracker thread");
@@ -517,6 +563,51 @@ mod tests {
     }
 
     #[test]
+    fn a_call_is_kept_when_another_app_comes_to_the_front() {
+        let (c, mut t) = setup();
+        let meet = Some("https://meet.google.com/abc");
+        // 30 minutes in a call without input, then an alert brings Finder to the front.
+        poll_range(&mut t, &c, 0, 1_800_000, 0, "Chrome", meet);
+        let s = poll_range(&mut t, &c, 1_802_000, 1_802_000, 0, "Finder", None);
+        assert_eq!(s.state, "idle");
+        let ev = events(&c, &mut t);
+        assert_eq!(ev.len(), 1);
+        assert_eq!(ev[0].end_ms, 1_800_000); // not cut back to the last input
+    }
+
+    #[test]
+    fn auto_lock_after_a_minute_away_ends_at_the_last_input() {
+        let (c, mut t) = setup();
+        // Last input at 10 s, the screen locks by itself at 2 minutes.
+        poll_range(&mut t, &c, 0, 120_000, 10_000, "Telegram", None);
+        t.step(&c, "d", 122_000, Observation::Locked).unwrap();
+        assert_eq!(events(&c, &mut t)[0].end_ms, 10_000);
+        // Locked by hand while working: ends at the last poll.
+        let (c, mut t) = setup();
+        poll_range(&mut t, &c, 0, 120_000, 118_000, "Telegram", None);
+        t.step(&c, "d", 122_000, Observation::Locked).unwrap();
+        assert_eq!(events(&c, &mut t)[0].end_ms, 120_000);
+    }
+
+    #[test]
+    fn a_bogus_idle_value_cannot_wipe_the_event() {
+        let (c, mut t) = setup();
+        poll_range(&mut t, &c, 0, 3_600_000, 3_600_000, "VS Code", None);
+        // The OS suddenly reports 49 days of idle.
+        t.step(&c, "d", 3_602_000, win("VS Code", "x", None, 4_000_000)).unwrap();
+        // At most the idle limit (5 min) is taken back from the last poll.
+        assert_eq!(events(&c, &mut t)[0].end_ms, 3_600_000 - 300_000);
+    }
+
+    #[test]
+    fn unread_counters_do_not_change_the_title_key() {
+        assert_eq!(title_key("(3) WhatsApp"), "WhatsApp");
+        assert_eq!(title_key("(99+) Inbox"), "Inbox");
+        assert_eq!(title_key("(draft) notes"), "(draft) notes");
+        assert_eq!(title_key("WhatsApp"), "WhatsApp");
+    }
+
+    #[test]
     fn lock_closes_event() {
         let (c, mut t) = setup();
         t.step(&c, "d", 0, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
@@ -593,7 +684,7 @@ mod tests {
         assert_eq!(next_interval_s(2, false, &w(61)), 10); // away for a minute
         assert_eq!(next_interval_s(10, false, &w(0)), 10);
         assert_eq!(next_interval_s(2, false, &Observation::Locked), 10);
-        assert_eq!(next_interval_s(2, false, &Observation::NoWindow), 10);
+        assert_eq!(next_interval_s(2, false, &Observation::NoWindow), 2); // app-switch blip
         assert_eq!(next_interval_s(2, false, &win("loginwindow", "", None, 0)), 10);
     }
 

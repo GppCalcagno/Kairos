@@ -42,29 +42,37 @@ fn clean(description: Option<&str>) -> Option<String> {
     description.map(str::trim).filter(|d| !d.is_empty()).map(str::to_string)
 }
 
-/// Closes open labels whose session is over (storing their end); returns the
-/// current end of those still open.
-pub fn resolve_open(conn: &Connection, now: i64) -> R<HashMap<String, i64>> {
+/// Current end of open labels, and whether each is still open. A label follows
+/// the activity of the computer that created it, and stops where the next
+/// label begins. Only that computer stores the end once the session is over:
+/// another one only sees its activity with a sync delay, and would cut it early.
+pub fn resolve_open(conn: &Connection, now: i64) -> R<HashMap<String, (i64, bool)>> {
     let mut open_ends = HashMap::new();
     let gap = db::session_gap_ms(conn);
+    let me = db::device_id(conn).map_err(err)?;
     for l in db::open_labels(conn).map_err(err)? {
-        let events = db::events_between(conn, l.start_ms, now + 1).map_err(err)?;
-        let sessions = summary::sessions(&events, l.start_ms, now + 1, gap);
-        let (end, closed) = summary::open_label_end(l.start_ms, &sessions, now, gap);
-        if closed {
+        let owner = l.device_id.clone().unwrap_or_else(|| me.clone());
+        let spans = db::activity_spans(conn, &owner, l.start_ms).map_err(err)?;
+        let (mut end, mut closed) = summary::open_label_end(l.start_ms, &spans, now, gap);
+        if let Some(next) = db::next_label_start(conn, l.start_ms, &l.id).map_err(err)?
+            && end >= next
+        {
+            (end, closed) = (next, true);
+        }
+        if closed && owner == me {
             db::set_label_end(conn, &l.id, end).map_err(err)?;
         } else {
-            open_ends.insert(l.id, end);
+            open_ends.insert(l.id, (end, !closed));
         }
     }
     Ok(open_ends)
 }
 
-fn view(l: Label, open_ends: &HashMap<String, i64>) -> LabelView {
+fn view(l: Label, open_ends: &HashMap<String, (i64, bool)>) -> LabelView {
     let open_end = open_ends.get(&l.id).copied();
     LabelView {
-        end_ms: l.end_ms.or(open_end).unwrap_or(l.start_ms),
-        open: open_end.is_some(),
+        end_ms: l.end_ms.or(open_end.map(|(end, _)| end)).unwrap_or(l.start_ms),
+        open: l.end_ms.is_none() && open_end.is_some_and(|(_, open)| open),
         id: l.id,
         project_id: l.project_id,
         description: l.description,
@@ -92,13 +100,17 @@ pub fn create(conn: &Connection, input: &NewLabel, device_id: &str, now: i64) ->
         return Err("The end must be after the start.".into());
     }
 
+    // All or nothing: a refused label must not have cut an open one.
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    let conn: &Connection = &tx;
     let mut open_ends = resolve_open(conn, now)?;
-    // A newer label takes over from an open label that started earlier:
-    // the open one stops where the new one begins (or at its last activity).
+    // A newer label takes over from an open label that started earlier and is
+    // still running at the new start: the open one stops there.
     for l in db::open_labels(conn).map_err(err)? {
-        if l.start_ms < input.start_ms {
-            let current_end = open_ends.remove(&l.id).unwrap_or(l.start_ms);
-            db::set_label_end(conn, &l.id, current_end.min(input.start_ms)).map_err(err)?;
+        let current_end = open_ends.get(&l.id).map_or(l.start_ms, |(end, _)| *end);
+        if l.start_ms < input.start_ms && input.start_ms < current_end {
+            db::set_label_end(conn, &l.id, input.start_ms).map_err(err)?;
+            open_ends.remove(&l.id);
         }
     }
 
@@ -119,8 +131,10 @@ pub fn create(conn: &Connection, input: &NewLabel, device_id: &str, now: i64) ->
         start_ms: input.start_ms,
         end_ms: input.end_ms,
         source: input.source.clone(),
+        device_id: Some(device_id.to_string()),
     };
     db::insert_label(conn, &label, device_id).map_err(err)?;
+    tx.commit().map_err(err)?;
     Ok(label.id)
 }
 
@@ -136,7 +150,7 @@ pub fn update_text(conn: &Connection, id: &str, project_id: &str, description: O
 /// the session can get a different label.
 pub fn end_now(conn: &Connection, id: &str, now: i64) -> R<()> {
     let open_ends = resolve_open(conn, now)?;
-    if let Some(end) = open_ends.get(id) {
+    if let Some((end, _)) = open_ends.get(id) {
         db::set_label_end(conn, id, *end).map_err(err)?;
     }
     Ok(())
@@ -152,6 +166,7 @@ mod tests {
     fn setup() -> Connection {
         let path = std::env::temp_dir().join(format!("kairos-labels-{}.db", uuid::Uuid::new_v4()));
         let c = db::open(&path).unwrap();
+        db::set_setting(&c, "device_id", "d").unwrap();
         c.execute("INSERT INTO projects (id, name, color, updated_at) VALUES ('work', 'Work', '#000', 0)", [])
             .unwrap();
         c
@@ -236,5 +251,43 @@ mod tests {
         activity(&c, 30, 40);
         assert_eq!(ranges(&c, 40), vec![(0, 30, false)]);
         create(&c, &new(30, Some(40)), "d", 40 * MIN).unwrap();
+    }
+
+    #[test]
+    fn another_computer_never_closes_an_open_label() {
+        let c = setup();
+        // An open label made on the PC; the PC's activity synced so far ends at 20.
+        let id = db::insert_event(
+            &c,
+            &db::NewEvent { device_id: "pc", start_ms: 0, app: "Edge", title: "", url: None, context_kind: None, context: None },
+        )
+        .unwrap();
+        db::set_event_end(&c, &id, 20 * MIN).unwrap();
+        create(&c, &new(0, None), "pc", MIN).unwrap();
+        // An hour later it looks over from here, but only the PC may store the end.
+        assert_eq!(ranges(&c, 60), vec![(0, 20, false)]);
+        let stored: Option<i64> = c.query_row("SELECT end_ms FROM time_entries", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, None);
+    }
+
+    #[test]
+    fn an_open_label_stops_at_the_next_label() {
+        let c = setup();
+        create(&c, &new(30, Some(60)), "d", 0).unwrap(); // a meeting added in advance
+        activity(&c, 0, 90);
+        create(&c, &new(0, None), "d", 10 * MIN).unwrap(); // open label on the session
+        // The session goes on past the meeting: the open label stops where it begins.
+        assert_eq!(ranges(&c, 90), vec![(0, 30, false), (30, 60, false)]);
+    }
+
+    #[test]
+    fn a_refused_label_does_not_cut_the_open_one() {
+        let c = setup();
+        activity(&c, 0, 30);
+        create(&c, &new(0, None), "d", 30 * MIN).unwrap();
+        create(&c, &new(40, Some(50)), "d", 30 * MIN).unwrap(); // later, fine
+        // 20–45 overlaps the 40–50 label: refused, and the open label is untouched.
+        assert!(create(&c, &new(20, Some(45)), "d", 30 * MIN).is_err());
+        assert_eq!(ranges(&c, 30)[0], (0, 30, true));
     }
 }

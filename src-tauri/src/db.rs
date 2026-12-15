@@ -47,6 +47,11 @@ UPDATE projects SET color = CASE upper(color)
   WHEN '#EF4444' THEN '#ec4647' WHEN '#EAB308' THEN '#f2a600' WHEN '#06B6D4' THEN '#00b894'
   WHEN '#EC4899' THEN '#ee7fac' WHEN '#84CC16' THEN '#008a17' WHEN '#6366F1' THEN '#6a4ce2'
   WHEN '#F97316' THEN '#f47230' ELSE color END;
+"#,
+// 3: find the events of recent days without scanning all history (queries ask
+// for events ending after a moment; see INDEXED BY below).
+r#"
+CREATE INDEX idx_activity_end ON activity_events(end_ms);
 "#];
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -144,7 +149,8 @@ pub struct EventRow {
 pub fn events_between(conn: &Connection, from_ms: i64, to_ms: i64) -> rusqlite::Result<Vec<EventRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, device_id, start_ms, end_ms, app, title, url, context_kind, context
-         FROM activity_events WHERE start_ms < ?2 AND end_ms >= ?1 ORDER BY start_ms",
+         FROM activity_events INDEXED BY idx_activity_end
+         WHERE start_ms < ?2 AND end_ms >= ?1 ORDER BY start_ms",
     )?;
     let rows = stmt.query_map(params![from_ms, to_ms], |r| {
         Ok(EventRow {
@@ -202,18 +208,27 @@ pub fn list_projects(conn: &Connection) -> rusqlite::Result<Vec<Project>> {
     rows.collect()
 }
 
-fn project_by_name(conn: &Connection, name: &str) -> rusqlite::Result<Option<Project>> {
-    Ok(list_projects(conn)?.into_iter().find(|p| p.name.eq_ignore_ascii_case(name.trim())))
+/// Id of the project with this name (case-insensitive), if any.
+fn project_id_by_name(conn: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT id FROM projects WHERE deleted = 0 AND name = ?1 COLLATE NOCASE",
+        [name.trim()],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
-/// Creates a project, or returns the existing one with the same name (case-insensitive).
+/// Creates a project, or returns the existing one with the same name
+/// (case-insensitive), brought back from the archive if it was archived.
 pub fn create_project(conn: &Connection, name: &str) -> Result<Project, String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("The project needs a name.".into());
     }
-    if let Some(p) = project_by_name(conn, name).map_err(|e| e.to_string())? {
-        return Ok(p);
+    if let Some(id) = project_id_by_name(conn, name).map_err(|e| e.to_string())? {
+        set_project_archived(conn, &id, false).map_err(|e| e.to_string())?;
+        let found = list_projects(conn).map_err(|e| e.to_string())?.into_iter().find(|p| p.id == id);
+        return found.ok_or_else(|| "Project not found.".into());
     }
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))
@@ -233,7 +248,7 @@ pub fn update_project(conn: &Connection, id: &str, name: &str, color: &str) -> R
     if name.is_empty() {
         return Err("The project needs a name.".into());
     }
-    if project_by_name(conn, name).map_err(|e| e.to_string())?.is_some_and(|p| p.id != id) {
+    if project_id_by_name(conn, name).map_err(|e| e.to_string())?.is_some_and(|other| other != id) {
         return Err(format!("A project called \"{name}\" already exists."));
     }
     conn.execute(
@@ -285,6 +300,8 @@ pub struct Label {
     pub end_ms: Option<i64>,
     /// 'session' | 'range' | 'manual'
     pub source: String,
+    /// Computer that created it (only that one closes it when open).
+    pub device_id: Option<String>,
 }
 
 fn label_from_row(r: &rusqlite::Row) -> rusqlite::Result<Label> {
@@ -295,10 +312,11 @@ fn label_from_row(r: &rusqlite::Row) -> rusqlite::Result<Label> {
         start_ms: r.get(3)?,
         end_ms: r.get(4)?,
         source: r.get(5)?,
+        device_id: r.get(6)?,
     })
 }
 
-const LABEL_COLUMNS: &str = "id, project_id, description, start_ms, end_ms, source";
+const LABEL_COLUMNS: &str = "id, project_id, description, start_ms, end_ms, source, device_id";
 
 /// Labels overlapping [from, to), oldest first. Open labels (end NULL) are included.
 pub fn labels_between(conn: &Connection, from_ms: i64, to_ms: i64) -> rusqlite::Result<Vec<Label>> {
@@ -331,6 +349,25 @@ pub fn labels_changed_since(conn: &Connection, since_ms: i64) -> rusqlite::Resul
     conn.prepare("SELECT start_ms FROM time_entries WHERE updated_at >= ?1")?
         .query_map([since_ms], |r| r.get(0))?
         .collect()
+}
+
+/// One computer's activity as (start, end) spans ending after `from_ms`, by start.
+pub fn activity_spans(conn: &Connection, device_id: &str, from_ms: i64) -> rusqlite::Result<Vec<(i64, i64)>> {
+    conn.prepare(
+        "SELECT start_ms, end_ms FROM activity_events INDEXED BY idx_activity_end
+         WHERE device_id = ?1 AND end_ms > ?2 ORDER BY start_ms",
+    )?
+    .query_map(params![device_id, from_ms], |r| Ok((r.get(0)?, r.get(1)?)))?
+    .collect()
+}
+
+/// Start of the first label after `after_ms` (other than `except_id`).
+pub fn next_label_start(conn: &Connection, after_ms: i64, except_id: &str) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT MIN(start_ms) FROM time_entries WHERE deleted = 0 AND start_ms > ?1 AND id <> ?2",
+        params![after_ms, except_id],
+        |r| r.get(0),
+    )
 }
 
 pub fn open_labels(conn: &Connection) -> rusqlite::Result<Vec<Label>> {
@@ -396,7 +433,7 @@ mod tests {
         assert!(all[1].archived);
         assert_eq!(all[0].color, "#000000");
         // A used project can't be deleted.
-        let l = Label { id: "l".into(), project_id: Some(a.id.clone()), description: None, start_ms: 0, end_ms: Some(1), source: "range".into() };
+        let l = Label { id: "l".into(), project_id: Some(a.id.clone()), description: None, start_ms: 0, end_ms: Some(1), source: "range".into(), device_id: None };
         insert_label(&c, &l, "d").unwrap();
         assert_eq!(list_projects(&c).unwrap()[1].labels, 1);
         assert!(delete_project(&c, &a.id).is_err());
@@ -409,7 +446,7 @@ mod tests {
         let c = mem();
         let p = create_project(&c, "Work").unwrap().id;
         let q = create_project(&c, "Production").unwrap().id;
-        let l = Label { id: "x".into(), project_id: Some(p), description: Some("PLC".into()), start_ms: 1000, end_ms: None, source: "session".into() };
+        let l = Label { id: "x".into(), project_id: Some(p), description: Some("PLC".into()), start_ms: 1000, end_ms: None, source: "session".into(), device_id: None };
         insert_label(&c, &l, "d").unwrap();
         assert_eq!(open_labels(&c).unwrap().len(), 1);
         assert_eq!(labels_between(&c, 900_000, 1_000_000).unwrap().len(), 1); // open: reaches forward

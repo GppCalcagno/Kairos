@@ -3,7 +3,7 @@
 
 use crate::db::EventRow;
 use crate::labels::LabelView;
-use crate::summary::{self, Summary};
+use crate::summary::{self, clip_spans, overlap_total, total, union, Summary};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -59,20 +59,17 @@ pub fn build(events: &[EventRow], labels: &[LabelView], bounds: &[i64]) -> Dashb
     let from = bounds.first().copied().unwrap_or(0);
     let to = bounds.last().copied().unwrap_or(0);
 
+    // Time covered by any computer, and by any label: each moment counts once.
+    let active = union(events.iter().map(|e| (e.start_ms, e.end_ms)).collect());
+    let labeled = union(labels.iter().map(|l| (l.start_ms, l.end_ms)).collect());
+
     let days: Vec<DayStat> = bounds
         .windows(2)
         .map(|w| {
             let (d0, d1) = (w[0], w[1]);
-            let active_ms: i64 = events.iter().map(|e| overlap(e.start_ms, e.end_ms, d0, d1)).sum();
-            // Labels never overlap each other, so this doesn't double count.
-            let labeled_active: i64 = events
-                .iter()
-                .flat_map(|e| {
-                    labels.iter().map(move |l| {
-                        overlap(e.start_ms.max(d0), e.end_ms.min(d1), l.start_ms, l.end_ms)
-                    })
-                })
-                .sum();
+            let day_active = clip_spans(&active, d0, d1);
+            let active_ms = total(&day_active);
+            let labeled_active = overlap_total(&day_active, &clip_spans(&labeled, d0, d1));
             let mut projects: HashMap<&str, i64> = HashMap::new();
             for l in labels {
                 if let Some(p) = l.project_id.as_deref() {
@@ -180,5 +177,15 @@ mod tests {
         assert_eq!((d.active_ms, d.labeled_ms, d.unlabeled_ms), (0, 0, 0));
         assert!(d.projects.is_empty());
         assert_eq!(d.days.len(), 1);
+    }
+
+    #[test]
+    fn two_computers_at_once_count_once() {
+        // 10–11 on the Mac with a label, and a call on the PC at the same time.
+        let mut pc = ev(10, 11);
+        pc.device_id = "pc".into();
+        pc.id = "pc".into();
+        let d = build(&[ev(10, 11), pc], &[label("work", 10, 11)], &[0, DAY]);
+        assert_eq!((d.active_ms, d.labeled_ms, d.unlabeled_ms), (H, H, 0));
     }
 }

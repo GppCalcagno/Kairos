@@ -41,6 +41,8 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  // Re-computed after midnight too (the 30 s refresh re-renders).
+  const today = toDateInput(new Date());
   const [first, last] = useMemo((): [Date, Date] => {
     if (preset === "today") return [daysAgo(0), daysAgo(0)];
     if (preset === "7d") return [daysAgo(6), daysAgo(0)];
@@ -48,7 +50,7 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
     const a = fromDateInput(customFrom);
     const b = fromDateInput(customTo);
     return a <= b ? [a, b] : [b, a];
-  }, [preset, customFrom, customTo]);
+  }, [preset, customFrom, customTo, today]);
 
   useEffect(() => {
     let alive = true;

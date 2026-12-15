@@ -154,7 +154,8 @@ button.small { font-size: 12px; padding: 3px 10px; text-transform: none; letter-
 }
 
 .range {
-  position: absolute; left: 0; right: 0; z-index: 1;
+  /* Above the blocks (it is translucent), so you see what you are selecting. */
+  position: absolute; left: 0; right: 0; z-index: 3; pointer-events: none;
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   border-top: 1px solid var(--accent); border-bottom: 1px solid var(--accent);
 }

@@ -24,6 +24,9 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
 
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [options, setOptions] = useState<TrackingOptions | null>(null);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  // Raw events are only loaded while "Advanced settings" is open.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const interval = options?.interval_s;
   const [rawDay, setRawDay] = useState(() => startOfDay(new Date()));
 
@@ -37,7 +40,12 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
 
   // Each choice is saved, then read back so the buttons show what is really in use.
   const choose = async (save: Promise<void>) => {
-    await save;
+    setOptionsError(null);
+    try {
+      await save;
+    } catch (e) {
+      setOptionsError(String(e));
+    }
     setOptions(await api.trackingOptions());
   };
   const chooseInterval = (s: number) => choose(api.setTrackingInterval(s));
@@ -107,7 +115,7 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
                   {sync.syncing
                     ? "Syncing…"
                     : sync.last_sync_ms
-                      ? `Last sync ${when(sync.last_sync_ms)} · every 5 minutes · folder "${sync.folder}"`
+                      ? `Last sync ${when(sync.last_sync_ms)} · every 15 minutes (30 on battery) · folder "${sync.folder}"`
                       : "Not synced yet"}
                 </div>
               </div>
@@ -134,7 +142,7 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
         )}
         {sync?.last_error && <p className="error">{sync.last_error}</p>}
 
-        <details className="advanced">
+        <details className="advanced" onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
           <summary>Advanced settings</summary>
 
           <div className="setting-block">
@@ -204,6 +212,8 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
             </div>
           </div>
 
+          {optionsError && <p className="error">{optionsError}</p>}
+
           <div className="setting-block">
             <div className="setting-title">Data folder</div>
             <div className="hint mono">{dataDir ?? "…"}</div>
@@ -221,7 +231,7 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
               </button>
               <span>{isToday(rawDay) ? `Today, ${fmtDay(rawDay)}` : fmtDay(rawDay)}</span>
             </div>
-            <RawEvents day={rawDay} />
+            {advancedOpen && <RawEvents day={rawDay} />}
           </div>
         </details>
       </section>

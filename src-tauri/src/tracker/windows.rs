@@ -29,6 +29,20 @@ pub fn is_screen_locked() -> bool {
     }
 }
 
+/// Seconds since the last keyboard/mouse input (any app).
+pub fn idle_seconds() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        return 0;
+    }
+    // Tick counts wrap every 49.7 days; an input stamped just after we read the
+    // clock gives a "negative" value, treated as no idle time.
+    let ms = unsafe { GetTickCount() }.wrapping_sub(info.dwTime);
+    if ms > u32::MAX / 2 { 0 } else { (ms / 1000) as u64 }
+}
+
 /// True when the PC runs on battery (AC line offline).
 pub fn on_battery() -> bool {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};

@@ -209,8 +209,9 @@ fn user_email(access_token: &str) -> R<String> {
 /// Error text used when the refresh token no longer works (revoked, expired).
 pub const SIGNED_OUT: &str = "Google access was revoked or expired: connect again.";
 
-/// A fresh access token from the stored refresh token.
-pub fn access_token(refresh_token: &str) -> R<(String, Instant)> {
+/// A fresh access token from the stored refresh token, with its expiry in Unix
+/// ms (wall clock: on macOS `Instant` stops while the computer sleeps).
+pub fn access_token(refresh_token: &str) -> R<(String, i64)> {
     let (client_id, client_secret) = client().ok_or("Google sync is not set up in this build.")?;
     let resp = agent()
         .post(TOKEN_URL)
@@ -226,7 +227,7 @@ pub fn access_token(refresh_token: &str) -> R<(String, Instant)> {
     }
     let reply: TokenReply = ok(resp)?.body_mut().read_json().map_err(|e| e.to_string())?;
     // Renew a minute early.
-    let valid_until = Instant::now() + Duration::from_secs(reply.expires_in.saturating_sub(60));
+    let valid_until = crate::db::now_ms() + reply.expires_in.saturating_sub(60) as i64 * 1000;
     Ok((reply.access_token, valid_until))
 }
 
@@ -269,6 +270,8 @@ impl Drive {
                 .query("q", query)
                 .query("fields", "nextPageToken,files(id,name,modifiedTime)")
                 .query("pageSize", "1000")
+                // Oldest first: if two "Kairos" folders exist, every computer picks the same one.
+                .query("orderBy", "createdTime")
                 .query("spaces", "drive");
             if let Some(p) = &page {
                 req = req.query("pageToken", p);

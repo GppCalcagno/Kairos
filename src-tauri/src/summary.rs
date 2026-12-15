@@ -73,6 +73,46 @@ fn clip(events: &[EventRow], from: i64, to: i64) -> Vec<EventRow> {
     out
 }
 
+// ---------- Time spans ----------
+// Two computers can be active at the same moment (a video on one, work on the
+// other): "active time" is the time covered by any of them, counted once.
+
+/// Sorted, non-overlapping spans covering the same time as `spans`.
+pub fn union(mut spans: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    spans.retain(|(a, b)| b > a);
+    spans.sort_unstable();
+    let mut out: Vec<(i64, i64)> = Vec::with_capacity(spans.len());
+    for (a, b) in spans {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+/// The part of `union` spans inside [from, to).
+pub fn clip_spans(spans: &[(i64, i64)], from: i64, to: i64) -> Vec<(i64, i64)> {
+    // Union spans are sorted by both start and end: find the slice by binary search.
+    let first = spans.partition_point(|s| s.1 <= from);
+    let last = spans.partition_point(|s| s.0 < to);
+    spans[first..last.max(first)].iter().map(|&(a, b)| (a.max(from), b.min(to))).filter(|(a, b)| b > a).collect()
+}
+
+pub fn total(spans: &[(i64, i64)]) -> i64 {
+    spans.iter().map(|(a, b)| b - a).sum()
+}
+
+/// Time covered by both (two `union` results).
+pub fn overlap_total(a: &[(i64, i64)], b: &[(i64, i64)]) -> i64 {
+    let (mut i, mut j, mut sum) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        sum += (a[i].1.min(b[j].1) - a[i].0.max(b[j].0)).max(0);
+        if a[i].1 < b[j].1 { i += 1 } else { j += 1 }
+    }
+    sum
+}
+
 /// Groups activity in [from, to) into sessions, each with its summary.
 pub fn sessions(events: &[EventRow], from: i64, to: i64, gap_ms: i64) -> Vec<Session> {
     let events = clip(events, from, to);
@@ -98,7 +138,7 @@ pub fn sessions(events: &[EventRow], from: i64, to: i64, gap_ms: i64) -> Vec<Ses
 /// Hierarchical summary of whatever happened in [from, to).
 pub fn summarize(events: &[EventRow], from: i64, to: i64) -> Summary {
     let events = clip(events, from, to);
-    let active_ms: i64 = events.iter().map(|e| e.end_ms - e.start_ms).sum();
+    let active_ms = total(&union(events.iter().map(|e| (e.start_ms, e.end_ms)).collect()));
 
     // app → (total ms, context → ms, context kind)
     type AppAcc<'a> = (i64, HashMap<&'a str, i64>, Option<&'a str>);
@@ -136,7 +176,7 @@ pub fn summarize(events: &[EventRow], from: i64, to: i64) -> Summary {
                 children.clear();
             }
             children.retain(|c| c.ms > 0);
-            Item { name: app.to_string(), kind: None, ms, children: std::mem::take(&mut children) }
+            Item { name: app.to_string(), kind: None, ms, children }
         })
         .collect();
     let apps = fold(items, active_ms, OTHER_APPS);
@@ -212,17 +252,19 @@ fn headline(apps: &[Item], active_ms: i64) -> String {
 }
 
 /// End of an open label (one created on a session that was still going on).
-/// `sessions` must be computed from the label start to now. The label follows
-/// the session that begins at (or within a gap of) its start. Returns the end
-/// and whether the session is over, i.e. the end can be stored for good.
-pub fn open_label_end(label_start: i64, sessions: &[Session], now: i64, gap_ms: i64) -> (i64, bool) {
-    match sessions
-        .iter()
-        .find(|s| s.end_ms >= label_start && s.start_ms - label_start <= gap_ms)
-    {
-        Some(s) => (s.end_ms, now - s.end_ms > gap_ms),
-        None => (label_start, now - label_start > gap_ms),
+/// `spans` is the activity of the computer that created it, from the label
+/// start on, sorted by start. The label follows the session that begins at (or
+/// within a gap of) its start. Returns the end and whether the session is over,
+/// i.e. the end can be stored for good.
+pub fn open_label_end(label_start: i64, spans: &[(i64, i64)], now: i64, gap_ms: i64) -> (i64, bool) {
+    let mut end = label_start;
+    for &(start, stop) in spans {
+        if start.max(label_start) - end > gap_ms {
+            break; // a later session
+        }
+        end = end.max(stop);
     }
+    (end, now - end > gap_ms)
 }
 
 #[cfg(test)]
@@ -348,14 +390,16 @@ mod tests {
     fn open_label_follows_its_session() {
         let evs = vec![ev(0, 30, "VS Code", ws("robopack")), ev(32, 50, "Chrome", site("github.com"))];
         // Still working at minute 51: the label reaches the last activity, not closed yet.
-        let s = sessions(&evs, 0, 51 * MIN, GAP);
+        let spans = |evs: &[EventRow]| evs.iter().map(|e| (e.start_ms, e.end_ms)).collect::<Vec<_>>();
+        let s = spans(&evs);
         assert_eq!(open_label_end(0, &s, 51 * MIN, GAP), (50 * MIN, false));
         // At minute 60 the session is over (10 min without activity): close it at 50.
         assert_eq!(open_label_end(0, &s, 60 * MIN, GAP), (50 * MIN, true));
         // A later session does not extend the label.
         let evs2 = [evs.clone(), vec![ev(70, 80, "Telegram", None)]].concat();
-        let s2 = sessions(&evs2, 0, 81 * MIN, GAP);
-        assert_eq!(open_label_end(0, &s2, 81 * MIN, GAP), (50 * MIN, true));
+        assert_eq!(open_label_end(0, &spans(&evs2), 81 * MIN, GAP), (50 * MIN, true));
+        // Activity that began before the label start still counts from the start.
+        assert_eq!(open_label_end(10 * MIN, &spans(&evs), 51 * MIN, GAP), (50 * MIN, false));
         // No activity at all after the start.
         assert_eq!(open_label_end(100 * MIN, &[], 101 * MIN, GAP), (100 * MIN, false));
         assert_eq!(open_label_end(100 * MIN, &[], 120 * MIN, GAP), (100 * MIN, true));
@@ -369,5 +413,23 @@ mod tests {
         assert!(s.apps.is_empty());
         assert_eq!(s.headline, "");
         assert!(sessions(&[], 0, 60 * MIN, GAP).is_empty());
+    }
+
+    #[test]
+    fn spans_union_clip_and_overlap() {
+        let u = union(vec![(5, 8), (0, 3), (2, 4), (10, 12), (7, 9)]);
+        assert_eq!(u, vec![(0, 4), (5, 9), (10, 12)]);
+        assert_eq!(total(&u), 10);
+        assert_eq!(clip_spans(&u, 3, 11), vec![(3, 4), (5, 9), (10, 11)]);
+        assert_eq!(clip_spans(&u, 20, 30), vec![]);
+        assert_eq!(overlap_total(&u, &[(1, 6), (11, 20)]), 3 + 1 + 1);
+    }
+
+    #[test]
+    fn two_computers_at_once_count_once() {
+        let mut pc = ev(0, 60, "Chrome", site("youtube.com"));
+        pc.device_id = "pc".into();
+        let s = summarize(&[ev(0, 60, "VS Code", ws("robopack")), pc], 0, 60 * MIN);
+        assert_eq!(s.active_ms, 60 * MIN);
     }
 }

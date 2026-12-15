@@ -51,7 +51,7 @@ export function Projects() {
         {error && <p className="error">{error}</p>}
 
         <h2>Projects ({active.length})</h2>
-        {active.length === 0 && <p className="hint">No projects yet. Create one here or while labeling a session.</p>}
+        {active.length === 0 && <p className="hint">No projects yet. Add one above, then pick it when you label a session.</p>}
         {active.map((p) => (
           <ProjectRow key={p.id} project={p} colors={colors} run={run} />
         ))}
@@ -85,7 +85,13 @@ function ProjectRow({
   useEffect(() => setName(p.name), [p.name]);
 
   const saveName = () => {
-    if (name.trim() && name.trim() !== p.name) run(() => api.updateProject(p.id, name, p.color));
+    if (name.trim() && name.trim() !== p.name)
+      run(() =>
+        api.updateProject(p.id, name, p.color).catch((e) => {
+          setName(p.name); // refused (e.g. name taken): show the real name again
+          throw e;
+        }),
+      );
     else setName(p.name);
   };
 

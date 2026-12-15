@@ -21,7 +21,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Regular sync interval (wall-clock, so time asleep counts: after a long sleep
 /// the next tick syncs at once).
@@ -118,8 +118,9 @@ impl Sync {
     /// Forgets the Google account. Data in Drive and on this computer stays.
     pub fn disconnect(&self) {
         google::delete_refresh_token();
-        let conn = lock(&self.db);
-        let _ = db::set_setting(&conn, "sync_email", "");
+        // Let go of the database before taking the status (the sync thread takes
+        // them in the opposite order).
+        let _ = db::set_setting(&lock(&self.db), "sync_email", "");
         let mut s = lock(&self.status);
         s.connected = false;
         s.email = None;
@@ -157,7 +158,7 @@ pub fn spawn(db: Db) -> Sync {
     std::thread::Builder::new()
         .name("sync".into())
         .spawn(move || {
-            let mut token: Option<(String, Instant)> = None;
+            let mut token: Option<(String, i64)> = None;
             let mut msg: Option<Msg> = None;
             let mut sync_due = true; // sync once at start
             let mut change_at: Option<i64> = None;
@@ -209,12 +210,13 @@ pub fn spawn(db: Db) -> Sync {
                     let mut s = lock(&status);
                     s.syncing = false;
                     match result {
-                        Ok(devices) => {
+                        Ok((devices, warning)) => {
                             s.last_sync_ms = Some(now);
-                            s.last_error = None;
+                            s.last_error = warning;
                             s.devices = devices;
                         }
                         Err(e) => {
+                            token = None; // e.g. a 401: get a fresh token next time
                             if e == google::SIGNED_OUT {
                                 google::delete_refresh_token();
                                 s.connected = false;
@@ -257,10 +259,16 @@ fn gunzip(bytes: &[u8]) -> google::R<Vec<u8>> {
     Ok(out)
 }
 
-/// One full sync. Returns the known devices.
-fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i64) -> google::R<Vec<DeviceInfo>> {
+/// One full sync. Returns the known devices, and a warning about files of other
+/// computers that could not be read (they are skipped, the rest goes on).
+fn run_once(
+    db: &Db,
+    me: &str,
+    token: &mut Option<(String, i64)>,
+    started: i64,
+) -> google::R<(Vec<DeviceInfo>, Option<String>)> {
     // Access token (renewed when expired).
-    if token.as_ref().is_none_or(|(_, until)| Instant::now() >= *until) {
+    if token.as_ref().is_none_or(|(_, until)| db::now_ms() >= *until) {
         let refresh = google::load_refresh_token().ok_or(google::SIGNED_OUT)?;
         *token = Some(google::access_token(&refresh)?);
     }
@@ -283,6 +291,13 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
         )
     };
 
+    // This computer's files are missing (new Drive folder, or another Google
+    // account): upload all of its activity again, not only the recent days.
+    let since = if files.iter().any(|f| f.name == merge::state_file_name(me)) { since } else { 0 };
+    // Days whose events ended up to the longest idle limit before the last sync
+    // may have been shortened since (back-dated to the last input): send them again.
+    let since = (since - crate::tracker::PASSIVE_IDLE_LIMIT_S as i64 * 1000).max(0);
+
     // 1. Download what other computers changed, state first (projects before labels).
     let mut theirs: Vec<&google::DriveFile> = files
         .iter()
@@ -290,19 +305,35 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
         .filter(|f| !f.name.contains(me) && seen.get(&f.id) != Some(&f.modified_time))
         .collect();
     theirs.sort_by_key(|f| !f.name.starts_with("state-"));
+    let mut unreadable: Vec<&str> = Vec::new();
     for f in theirs {
         let bytes = drive.download(&f.id)?;
-        if f.name.starts_with("state-") {
-            let state: merge::StateFile = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", f.name))?;
-            merge::import_state(&lock(db), &state).map_err(|e| e.to_string())?;
-            devices.retain(|d| d.device_id != state.device_id);
-            devices.push(DeviceInfo { device_id: state.device_id, name: state.device_name, last_seen_ms: state.written_at });
-        } else if f.name.starts_with("activity-") {
-            let file: merge::ActivityFile =
-                serde_json::from_slice(&gunzip(&bytes)?).map_err(|e| format!("{}: {e}", f.name))?;
-            merge::import_activity(&lock(db), &file, me).map_err(|e| e.to_string())?;
+        // A file we can't read (damaged, or from a newer Kairos) is skipped, not
+        // marked as seen, and must not stop the rest of the sync.
+        let read = if f.name.starts_with("state-") {
+            serde_json::from_slice::<merge::StateFile>(&bytes)
+                .ok()
+                .filter(|s| s.format_version <= merge::FORMAT_VERSION)
+                .map(|state| -> google::R<()> {
+                    merge::import_state(&lock(db), &state).map_err(|e| e.to_string())?;
+                    devices.retain(|d| d.device_id != state.device_id);
+                    devices.push(DeviceInfo { device_id: state.device_id, name: state.device_name, last_seen_ms: state.written_at });
+                    Ok(())
+                })
+        } else {
+            gunzip(&bytes)
+                .ok()
+                .and_then(|json| serde_json::from_slice::<merge::ActivityFile>(&json).ok())
+                .filter(|a| a.format_version <= merge::FORMAT_VERSION)
+                .map(|file| merge::import_activity(&lock(db), &file, me).map(|_| ()).map_err(|e| e.to_string()))
+        };
+        match read {
+            Some(result) => {
+                result?;
+                seen.insert(f.id.clone(), f.modified_time.clone());
+            }
+            None => unreadable.push(&f.name),
         }
-        seen.insert(f.id.clone(), f.modified_time.clone());
     }
     // Another computer's last sync = the newest of its files on Drive.
     for d in devices.iter_mut().filter(|d| d.device_id != me) {
@@ -344,7 +375,7 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
     for day in &days {
         let file = merge::export_activity_day(&lock(db), me, day).map_err(|e| e.to_string())?;
         let json = serde_json::to_vec(&file).map_err(|e| e.to_string())?;
-        upload(&merge::activity_file_name(me, day), "application/gzip", &gzip(&json)?)?;
+        upload_if_changed(&merge::activity_file_name(me, day), "application/gzip", &json, &gzip(&json)?)?;
     }
 
     devices.retain(|d| d.device_id != me);
@@ -365,15 +396,16 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
         weeks.insert(recap::monday_of(&chrono::Local, start));
     }
     for monday in weeks.into_iter().filter(|m| *m <= this_week) {
-        let mut r = recap::for_week(&lock(db), monday, &names, &name, started)?;
-        if r.active_min == 0 && r.labeled_min == 0 {
-            continue; // nothing to tell
+        let mut r = recap::for_week(db, monday, &names, &name, started)?;
+        let file_name = recap::file_name(me, &r.week);
+        if r.active_min == 0 && r.labeled_min == 0 && !existing.contains_key(file_name.as_str()) {
+            continue; // nothing to tell (an existing file is still updated, e.g. labels deleted)
         }
         let written_at = std::mem::take(&mut r.written_at);
         let basis = serde_json::to_vec(&r).map_err(|e| e.to_string())?;
         r.written_at = written_at;
         let json = serde_json::to_vec_pretty(&r).map_err(|e| e.to_string())?;
-        upload_if_changed(&recap::file_name(me, &r.week), "application/json", &basis, &json)?;
+        upload_if_changed(&file_name, "application/json", &basis, &json)?;
     }
 
     // 3. Remember what we've seen and up to when our activity is uploaded.
@@ -384,5 +416,7 @@ fn run_once(db: &Db, me: &str, token: &mut Option<(String, Instant)>, started: i
     save("sync_last_ms", started.to_string())?;
     save("sync_devices", serde_json::to_string(&devices).map_err(|e| e.to_string())?)?;
     save("sync_uploaded", serde_json::to_string(&kept).map_err(|e| e.to_string())?)?;
-    Ok(devices)
+    let warning = (!unreadable.is_empty())
+        .then(|| format!("Skipped files Kairos can't read (newer version or damaged): {}", unreadable.join(", ")));
+    Ok((devices, warning))
 }

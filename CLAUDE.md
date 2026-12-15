@@ -29,7 +29,7 @@ A personal automatic time tracker inspired by Toggl Track (desktop), but **more 
 ## Usage flow
 
 1. The app tracks in the background; nothing to do.
-2. Whenever they want, the user opens the Timeline, clicks a session (or drags over a range), reads its summary (§4) and adds a **label: project (+ optional description)**. Labeling a session that is still going on creates an *open* label that follows the session until it ends; a newer label starting later takes over from it ("End now" stops it by hand).
+2. Whenever they want, the user opens the Timeline, clicks a session (or drags over a range), reads its summary (§4) and adds a **label: project (+ optional description)**. Labeling a session that is still going on creates an *open* label that follows the session until it ends; a newer label starting later takes over from it, and it never grows past the start of the next label ("End now" stops it by hand). It follows the activity of the computer that created it, and only that computer stores its end (another one sees that activity with a sync delay and would cut it early).
 3. Away from the computer (meeting, call): **"+ Add activity"** with from/to, project, description.
 4. Unlabeled sessions stay saved and show up as **"unlabeled"**, with the full app / site / VS Code project breakdown.
 
@@ -60,10 +60,10 @@ Out of scope: automatic categorization, analysis/insights inside the app, import
 | Browser URL (Mac) | AppleScript via `osascript` | Safari, Chrome, Arc, Brave and Edge expose the active tab URL. |
 | Browser URL (Windows) | `uiautomation` crate | Reads the address bar (first "Edit" control) of Chrome, Edge, Brave, Firefox. No extension needed. |
 | Domain from URL | `psl` crate (Public Suffix List) | `old.reddit.com` / `www.reddit.com` → `reddit.com`, `support.industry.siemens.com` → `siemens.com`. |
-| Idle | `user-idle` | Seconds since last input. |
+| Idle | `platform::idle_seconds()`: `CGEventSourceSecondsSinceLastEventType` (Mac), `GetLastInputInfo` with wrapping tick math (Windows) | Seconds since last input. The `user-idle` crate was dropped (2026-12-15): it double-released IOKit objects on Mac and could return ~49 days on Windows. |
 | Screen lock and sleep | checked on every poll (see §9) | Otherwise time with a locked screen would be counted. |
 | Battery and RAM | adaptive polling, batched DB writes, smart sync (uploads only what changed), UI polling paused while the window is hidden (`everyWhileVisible`); the **window only exists while open** (closing destroys it and its WebView) | Measured 2026-12-15: ~0.03% of one core in the background; ~280 MB RAM with the window alive, of which ~160 MB in WebKit processes freed when it is closed. |
-| Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice. Start at login is on by default in installed builds (toggle in Settings); the login item passes `--hidden`, so Kairos starts silently in the menu bar / tray. The window is not created at startup (`"create": false` in `tauri.conf.json`): `show_main_window` creates it at normal launches and from the tray/Dock, and closing it destroys it (`RunEvent::ExitRequested` with no code is prevented, so the app keeps running). |
+| Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice (installed builds only: development builds skip the plugin so they can run next to the installed app). Start at login is on by default in installed builds (toggle in Settings); the login item passes `--hidden`, so Kairos starts silently in the menu bar / tray. The window is not created at startup (`"create": false` in `tauri.conf.json`): `show_main_window` creates it at normal launches and from the tray/Dock, and closing it destroys it (`RunEvent::ExitRequested` with no code is prevented, so the app keeps running). |
 | Google token | `keyring` | macOS Keychain / Windows Credential Manager. |
 | Charts | plain HTML/CSS (no chart library) | Only bars and lists are needed; CSS keeps them light and fully styled. Follow the data-viz rules: validated palette, thin marks, 2px gaps in stacks, 4px rounded ends, recessive grid, hover tooltips, a name next to every color. |
 | Tests | `cargo test` (core), `vitest` (UI) | |
@@ -100,10 +100,10 @@ Out of scope: automatic categorization, analysis/insights inside the app, import
 2. If app and context are unchanged, **extend** the current event (*heartbeat*) in memory; otherwise start a new one, contiguous with the previous. The open event is **written to SQLite every 30 s** and at every change/pause/quit (`flush` on tray Quit and `RunEvent::Exit`). A few hundred rows per day.
 3. **Automatic pause** when:
    - idle for more than the **idle limit** (Settings → Advanced "Away after": 2 / 5 / 10 / 15 min, default 5, setting `idle_limit_min`): the event end is **back-dated** to the last input;
-   - screen locked (also when the lock screen app — `loginwindow` / `LockApp` — is in front);
+   - screen locked (also when the lock screen app — `loginwindow` / `LockApp` — is in front, or another macOS user has the screen): ends at the last poll, or at the **last input** if there had already been ≥ 60 s without input (auto-lock / display sleep while away; calls and videos excluded);
    - computer asleep: two polls more than 15 s apart → the event ends at the last poll.
 4. **"No foreground window"** for less than 10 s (happens while switching apps) does not interrupt the event.
-5. **Idle exceptions**: with Zoom/Meet/Teams in front, or a video site (YouTube…), the idle limit is 90 minutes, so calls aren't cut.
+5. **Idle exceptions**: with Zoom/Meet/Teams in front, or a video site (YouTube…), the idle limit is 90 minutes, so calls aren't cut. The limit of the **open** event counts: if a call ends and another app comes to the front with no input, the call ends at the last poll, not at the last input. A back-dated end never goes further back than the open event's limit (guards against bogus idle values). Time spent reading the window/URL is added to the sleep-gap limit, so a slow browser is not taken for sleep.
 6. **Coming back from a long pause** (> 15 min), a notification asks whether to record that time as an entry (e.g. meeting). Ignored → nothing happens. *(step 7)*
 7. **Sessions** are computed on the fly, never stored: events separated by less than the **session gap** (Settings → Advanced: 2 / 5 / 10 / 15 min, default 5, setting `session_gap_min`, read via `db::session_gap_ms`). Changing it regroups past days too.
 
@@ -162,7 +162,7 @@ My Drive/Kairos/
 
 **Algorithm:**
 1. List the folder; download only files of **other** devices whose `modifiedTime` changed since last seen (`sync_seen` setting), state files first.
-2. Merge (`sync/merge.rs`, tested): projects and labels by `id`, **last-write-wins** on `updated_at` (SQL upsert `WHERE excluded.updated_at > …`); activity events inserted, or extended if the end grew. A device never imports its own activity.
+2. Merge (`sync/merge.rs`, tested): projects and labels by `id`, **last-write-wins** on `updated_at` (SQL upsert `WHERE excluded.updated_at > …`); activity events inserted, or their end set to the owner's (it grows while in use and **shrinks** when idle is back-dated; only the owner changes its events). A device never imports its own activity. Activity days are re-sent from `sync_activity_since` minus 90 min (the longest idle limit), so back-dated ends reach the others; all days are re-sent when this computer's `state-` file is missing (new folder or Google account). A file of another computer that can't be read (damaged, newer `format_version`) is skipped with a warning, not marked as seen. The access-token expiry is wall-clock ms (`Instant` stops while a Mac sleeps); any failed sync drops the token.
 3. Upload this device's `state-<me>.json` **only if projects/labels changed**, and the activity days changed since the last sync (`sync_activity_since`).
 4. Write the **weekly recaps** (this week, last week, and weeks whose labels or own activity changed), again only if their content changed. State and recaps are skipped by comparing a SHA-256 of the content without timestamps with the one stored in `sync_uploaded`.
 5. Store `sync_last_ms` and the known devices (`sync_devices`, shown in Settings). Another computer's "last sync" = the newest `modifiedTime` of its files.
@@ -197,6 +197,7 @@ Shows **what happened** in the chosen period, with no analysis or advice.
 **Period selector:** Today · Last 7 days · Last 30 days · Custom (from/to). Rolling periods ending today. Day boundaries are local midnights computed by the UI and passed to `get_dashboard` (`dashboard.rs`, tested).
 
 **Content:**
+- **Active time = time covered by any computer, counted once** (`summary::union`): a video on the PC during work on the Mac is one hour, not two. Same for session and summary totals; per-computer splits (recap `devices`) are not merged.
 - Three tiles: **active time**, **labeled time** (with % of active time covered) and **unlabeled time**;
 - **Time per project**, from labels;
 - **Time per day** (periods of 2+ days): bars stacked by project (largest at the bottom), unlabeled time in neutral gray on top, legend below, tooltip with the breakdown on hover;

@@ -176,8 +176,6 @@ pub fn context_for(app: &str, title: &str, url: Option<&str>) -> Option<Context>
     None
 }
 
-/// "Passive" activity: calls and videos, where no keyboard/mouse input is normal.
-/// For these the idle limit is much longer, so meetings are not cut.
 /// The URL without its query string and fragment (from the first `?` or `#`):
 /// less data stored and synced, and no search terms or tokens. Sites are told
 /// apart by the host alone, so nothing else changes.
@@ -185,6 +183,8 @@ pub fn strip_query(url: &str) -> String {
     url.split(['?', '#']).next().unwrap_or(url).to_string()
 }
 
+/// "Passive" activity: calls and videos, where no keyboard/mouse input is normal.
+/// For these the idle limit is much longer, so meetings are not cut.
 pub fn is_passive(app: &str, url: Option<&str>) -> bool {
     if matches!(app, "Zoom" | "Teams" | "FaceTime" | "Webex") {
         return true;

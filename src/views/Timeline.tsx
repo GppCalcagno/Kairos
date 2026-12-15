@@ -1,7 +1,7 @@
 // Day timeline: one wide activity column. Sessions show their label (project ·
 // description) in the project color; a thin rail on the left shows exactly which
 // ranges are labeled. Click a session or drag a range to see what you did and label it.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Label, type Project, type Session, type Summary } from "../lib/api";
 import { useProjectTone } from "../lib/colors";
 import { SummaryPanel } from "../components/SummaryPanel";
@@ -25,7 +25,8 @@ const ZOOM_KEY = "kairos.timelineZoom";
 const REFRESH_MS = 10_000;
 
 type Selection =
-  | { kind: "session"; from: number; to: number; open: boolean }
+  // A session is remembered by its start: its end keeps moving while it goes on.
+  | { kind: "session"; from: number }
   | { kind: "range"; from: number; to: number }
   | { kind: "add" }
   | null;
@@ -44,7 +45,9 @@ function dominantLabel(s: Session, labels: Label[]): Label | undefined {
   return bestMs * 2 >= s.end_ms - s.start_ms ? best : undefined;
 }
 
-export function Timeline({ day }: { day: Date }) {
+// memo: the app shell re-renders every few seconds (status); the timeline only
+// needs to when its day changes.
+export const Timeline = memo(function Timeline({ day }: { day: Date }) {
   const dayStart = day.getTime();
   const dayEnd = nextDay(day).getTime();
   const today = isToday(day);
@@ -72,10 +75,15 @@ export function Timeline({ day }: { day: Date }) {
     localStorage.setItem(COMPACT_KEY, workHours ? "0" : "1");
     setWorkHours(!workHours);
   };
-  const viewStart = workHours ? dayStart + WORK_FROM_H * HOUR_MS : dayStart;
-  const viewEnd = workHours ? dayStart + WORK_TO_H * HOUR_MS : dayEnd;
-  const firstHour = workHours ? WORK_FROM_H : 0;
-  const hourCount = workHours ? WORK_TO_H - WORK_FROM_H : 24;
+  // Real local hours: on the two DST change days a day is 23 or 25 hours long.
+  const hourAt = (h: number) => new Date(day).setHours(h, 0, 0, 0);
+  const viewStart = workHours ? hourAt(WORK_FROM_H) : dayStart;
+  const viewEnd = workHours ? hourAt(WORK_TO_H) : dayEnd;
+  const hours: { h: number; ms: number }[] = [];
+  for (let h = workHours ? WORK_FROM_H : 0; h <= (workHours ? WORK_TO_H : 23); h++) {
+    const ms = hourAt(h);
+    if (!hours.length || ms > hours[hours.length - 1].ms) hours.push({ h, ms }); // skips a missing hour
+  }
 
   // In the work-hours view the hours stretch to fill the visible height.
   const [fitHourPx, setFitHourPx] = useState(MIN_WORK_HOUR_PX);
@@ -102,19 +110,26 @@ export function Timeline({ day }: { day: Date }) {
   const snapMs = zoom >= 2 ? FINE_SNAP_MS : SNAP_MS;
   const canvasRef = useRef<HTMLDivElement>(null);
 
+  const shownDay = useRef(dayStart);
+  shownDay.current = dayStart;
   const load = useCallback(async () => {
-    const [s, sum, l, p] = await Promise.all([
-      api.sessions(dayStart, dayEnd),
-      api.summary(dayStart, dayEnd),
-      api.labels(dayStart, dayEnd),
-      api.projects(),
-    ]);
-    setSessions(s);
-    setDaySummary(sum);
-    setLabels(l);
-    setProjects(p);
-    setNow(Date.now());
-    setLoadedDay(dayStart);
+    try {
+      const [s, sum, l, p] = await Promise.all([
+        api.sessions(dayStart, dayEnd),
+        api.summary(dayStart, dayEnd),
+        api.labels(dayStart, dayEnd),
+        api.projects(),
+      ]);
+      if (shownDay.current !== dayStart) return; // moved to another day meanwhile
+      setSessions(s);
+      setDaySummary(sum);
+      setLabels(l);
+      setProjects(p);
+      setNow(Date.now());
+      setLoadedDay(dayStart);
+    } catch {
+      // Keep what is shown; the next refresh tries again.
+    }
   }, [dayStart, dayEnd]);
 
   // Day data, refreshed while looking at today.
@@ -125,14 +140,27 @@ export function Timeline({ day }: { day: Date }) {
 
   useEffect(() => setSelection(null), [dayStart]);
 
-  // Summary of the selected session or range.
+  // The selected range: a session's current extent, or the dragged range.
+  const selSession = selection?.kind === "session" ? sessions.find((s) => s.start_ms === selection.from) : undefined;
+  const selRange = selection?.kind === "range" ? selection : selSession ? { from: selSession.start_ms, to: selSession.end_ms } : null;
+  const selOpen = !!selSession && today && now - selSession.end_ms < gapMs;
+
+  // Summary of the selected session or range (cleared when the selection changes,
+  // refreshed when a session grows; late answers are ignored).
+  const selKey = selection?.kind === "add" ? "add" : selRange ? `${selection?.kind}:${selRange.from}` : "";
+  const [selFrom, selTo] = [selRange?.from, selRange?.to];
+  useEffect(() => setSelSummary(null), [selKey]);
   useEffect(() => {
-    if (!selection || selection.kind === "add") {
-      setSelSummary(null);
-      return;
-    }
-    api.summary(selection.from, selection.to).then(setSelSummary);
-  }, [selection, sessions]);
+    if (selFrom === undefined || selTo === undefined) return;
+    let alive = true;
+    api
+      .summary(selFrom, selTo)
+      .then((s) => alive && setSelSummary(s))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [selFrom, selTo]);
 
   // Scroll to the first activity (or 8:00) once per day. While the window is hidden
   // there is no layout and scrolling does nothing, so retry when it gets a real size.
@@ -167,9 +195,8 @@ export function Timeline({ day }: { day: Date }) {
     const el = scrollRef.current;
     const idx = Math.min(ZOOM_STEPS.length - 1, Math.max(0, zoomIdx + delta));
     if (!el || idx === zoomIdx) return;
-    zoomAnchor.current =
-      selection && selection.kind !== "add"
-        ? (selection.from + selection.to) / 2
+    zoomAnchor.current = selRange
+        ? (selRange.from + selRange.to) / 2
         : viewStart + ((el.scrollTop + el.clientHeight / 2 - contentTop()) / hourPx) * HOUR_MS;
     localStorage.setItem(ZOOM_KEY, String(ZOOM_STEPS[idx]));
     setZoomIdx(idx);
@@ -202,9 +229,11 @@ export function Timeline({ day }: { day: Date }) {
     ? sessions.reduce((sum, s) => sum + (s.end_ms - s.start_ms) - overlap(s.start_ms, s.end_ms, viewStart, viewEnd), 0)
     : 0;
 
-  // Drag to select a range.
-  const onMouseDown = (e: React.MouseEvent) => {
+  // Drag to select a range. It can start anywhere, also on a block: a plain click
+  // (no real drag) runs `onClick` instead (select that block, or clear).
+  const startDrag = (e: React.MouseEvent, onClick: () => void = () => setSelection(null)) => {
     if (e.button !== 0) return;
+    e.stopPropagation();
     const start = yToMs(e.clientY);
     let current = { from: start, to: start };
     setDrag(current);
@@ -217,8 +246,8 @@ export function Timeline({ day }: { day: Date }) {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
       setDrag(null);
-      // A plain click (no real drag) clears the selection.
-      setSelection(current.to - current.from >= snapMs ? { kind: "range", ...current } : null);
+      if (current.to - current.from >= snapMs) setSelection({ kind: "range", ...current });
+      else onClick();
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -250,11 +279,11 @@ export function Timeline({ day }: { day: Date }) {
         />
       </SummaryPanel>
     );
-  } else if (selection) {
+  } else if (selection && selRange) {
     const target: LabelTarget = {
-      from: selection.from,
-      to: selection.to,
-      open: selection.kind === "session" && selection.open,
+      from: selRange.from,
+      to: selRange.to,
+      open: selOpen,
       source: selection.kind === "session" ? "session" : "range",
     };
     panel = (
@@ -264,8 +293,9 @@ export function Timeline({ day }: { day: Date }) {
         onClear={() => setSelection(null)}
       >
         <LabelEditor
+          key={selKey}
           target={target}
-          labels={labels.filter((l) => overlap(selection.from, selection.to, l.start_ms, l.end_ms) > 0)}
+          labels={labels.filter((l) => overlap(selRange.from, selRange.to, l.start_ms, l.end_ms) > 0)}
           projects={projects}
           onChanged={load}
         />
@@ -312,26 +342,25 @@ export function Timeline({ day }: { day: Date }) {
             </button>
           </div>
         </div>
-        <div className="timeline" style={{ height: hourCount * hourPx, marginTop: workHours ? 10 : 0 }}>
+        <div className="timeline" style={{ height: msToY(viewEnd), marginTop: workHours ? 10 : 0 }}>
           <div className="gutter">
-            {Array.from({ length: hourCount + (workHours ? 1 : 0) }, (_, i) => {
-              const h = firstHour + i;
-              return (
-                <div key={h} className="hour-label" style={{ top: i * hourPx }}>
-                  {h > 0 && h < 24 ? `${String(h).padStart(2, "0")}:00` : ""}
-                </div>
-              );
-            })}
+            {hours.map(({ h, ms }) => (
+              <div key={h} className="hour-label" style={{ top: msToY(ms) }}>
+                {h > 0 ? `${String(h).padStart(2, "0")}:00` : ""}
+              </div>
+            ))}
           </div>
-          <div className="canvas" ref={canvasRef} onMouseDown={onMouseDown}>
-            {Array.from({ length: hourCount + (workHours ? 1 : 0) }, (_, i) => (
-              <div key={i} className="hour-line" style={{ top: i * hourPx }} />
+          <div className="canvas" ref={canvasRef} onMouseDown={(e) => startDrag(e)}>
+            {hours.map(({ h, ms }) => (
+              <div key={h} className="hour-line" style={{ top: msToY(ms) }} />
             ))}
             {/* Half-hour lines once there is room for them. */}
             {hourPx >= 96 &&
-              Array.from({ length: hourCount }, (_, i) => (
-                <div key={`half-${i}`} className="hour-line half" style={{ top: (i + 0.5) * hourPx }} />
-              ))}
+              hours
+                .filter(({ ms }) => ms + 30 * MINUTE_MS < viewEnd)
+                .map(({ h, ms }) => (
+                  <div key={`half-${h}`} className="hour-line half" style={{ top: msToY(ms + 30 * MINUTE_MS) }} />
+                ))}
 
             {/* Label rail: exactly which ranges are labeled. */}
             {labels.map((l) => {
@@ -365,10 +394,7 @@ export function Timeline({ day }: { day: Date }) {
                   key={`manual-${l.id}`}
                   className="block manual"
                   style={{ top, height, ["--c" as string]: colorOf(l) }}
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                    setSelection({ kind: "range", from: l.start_ms, to: l.end_ms });
-                  }}
+                  onMouseDown={(e) => startDrag(e, () => setSelection({ kind: "range", from: l.start_ms, to: l.end_ms }))}
                 >
                   <span className="block-title">
                     {labelText(l)} <span className="block-meta">· {fmtDuration(l.end_ms - l.start_ms)}</span>
@@ -385,17 +411,13 @@ export function Timeline({ day }: { day: Date }) {
               const label = dominantLabel(s, labels);
               const title = label ? labelText(label) : s.summary.headline || "Activity";
               const sub = label ? `${s.summary.headline} · ${fmtDuration(s.summary.active_ms)}` : fmtDuration(s.summary.active_ms);
-              const open = today && now - s.end_ms < gapMs;
               return (
                 <div
                   key={s.start_ms}
                   className={`block session ${label ? "labeled" : "unlabeled"} ${selected ? "selected" : ""}`}
                   style={{ top, height, ...(label ? { ["--c" as string]: colorOf(label) } : {}) }}
                   title={`${fmtClock(s.start_ms)} – ${fmtClock(s.end_ms)} · ${s.summary.headline}`}
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                    setSelection(selected ? null : { kind: "session", from: s.start_ms, to: s.end_ms, open });
-                  }}
+                  onMouseDown={(e) => startDrag(e, () => setSelection(selected ? null : { kind: "session", from: s.start_ms }))}
                 >
                   {/* Two lines when there is room, one line for short blocks, nothing for tiny ones. */}
                   {height >= 44 ? (
@@ -420,4 +442,4 @@ export function Timeline({ day }: { day: Date }) {
       {panel}
     </div>
   );
-}
+});

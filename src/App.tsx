@@ -1,5 +1,5 @@
 // App shell: header with live tracker status, day navigation, tabs.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type StatusReply, type TrackerState } from "./lib/api";
 import { everyWhileVisible, fmtClock, fmtDay, fmtDuration, isToday, nextDay, prevDay, startOfDay } from "./lib/format";
 import { Timeline } from "./views/Timeline";
@@ -20,11 +20,28 @@ type Tab = "timeline" | "dashboard" | "projects" | "settings";
 
 export default function App() {
   const [status, setStatus] = useState<StatusReply | null>(null);
-  const [day, setDay] = useState(() => startOfDay(new Date()));
+  // The day shown: null = today, which moves on by itself at midnight (the status
+  // poll below re-renders every few seconds).
+  const [picked, setPicked] = useState<number | null>(null);
+  const todayStart = startOfDay(new Date()).getTime();
+  const day = useMemo(() => new Date(picked ?? todayStart), [picked, todayStart]);
+  const setDay = (d: Date) => setPicked(isToday(d) ? null : d.getTime());
   const [tab, setTab] = useState<Tab>("timeline");
 
   useEffect(() => {
-    const load = () => api.status().then(setStatus).catch(() => {});
+    // Only re-render when something changed.
+    let last = "";
+    const load = () =>
+      api
+        .status()
+        .then((s) => {
+          const json = JSON.stringify(s);
+          if (json !== last) {
+            last = json;
+            setStatus(s);
+          }
+        })
+        .catch(() => {});
     load();
     return everyWhileVisible(load, 3000);
   }, []);
@@ -89,7 +106,7 @@ export default function App() {
           ›
         </button>
         <h1>{isToday(day) ? `Today, ${fmtDay(day)}` : fmtDay(day)}</h1>
-        {!isToday(day) && <button onClick={() => setDay(startOfDay(new Date()))}>Today</button>}
+        {!isToday(day) && <button onClick={() => setPicked(null)}>Today</button>}
       </div>
       )}
 
