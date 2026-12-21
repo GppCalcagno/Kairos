@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Guide · Kairos</title>
+  <link rel="canonical" href="https://gppcalcagno.github.io/Kairos/guide.html">
+  <meta property="og:title" content="Getting started with Kairos">
+  <meta property="og:image" content="https://gppcalcagno.github.io/Kairos/assets/social.png">
   <meta name="description" content="Install Kairos on macOS or Windows, grant the permissions and learn the timeline, labels and dashboard.">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="stylesheet" href="assets/site.css">
@@ -15,11 +18,11 @@
     <a class="brand" href="./"><img src="assets/owl.png" alt="">Kairos</a>
     <div class="nav-links">
       <a href="./#features">Features</a>
-      <a href="./#privacy">Privacy</a>
-      <a href="guide.html">Guide</a>
-      <a href="https://github.com/GppCalcagno/Kairos">GitHub</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="guide.html" aria-current="page">Guide</a>
+      <a href="https://github.com/GppCalcagno/Kairos">GitHub ↗</a>
     </div>
-    <a class="btn primary small" href="./#download">Download</a>
+    <a class="btn primary" href="./#download">Get Kairos ↓</a>
   </div>
 </nav>
 
@@ -34,20 +37,22 @@
     <a href="#manual">Time away from the computer</a>
     <a href="#dashboard">The dashboard</a>
     <a href="#settings">Settings</a>
+    <a href="#sync">Google Drive sync</a>
     <a href="#troubleshooting">Troubleshooting</a>
     <a href="#uninstall">Uninstall</a>
   </aside>
 
   <main class="guide">
     <h1>Kairos guide</h1>
-    <p class="lead">Five minutes to install, then Kairos works on its own. This page covers setup and every screen of the app.</p>
+    <p class="lead">Set up tracking, review your first session and make sense of a week of activity.</p>
+    <div class="callout">New here? <a href="./#demo">Try the sample timeline</a> without installing anything. The steps below apply when a build for your platform is available.</div>
 
     <h2 id="install-macos">Install on macOS</h2>
     <ol>
-      <li>From the <a href="https://github.com/GppCalcagno/Kairos/releases/latest">latest release</a>, download the <code>.dmg</code> file for macOS (Apple Silicon: M1 or newer) and open it.</li>
+      <li>Check <a href="./#download">available builds</a> for the macOS <code>.dmg</code> (Apple silicon: M1 or newer) and open it.</li>
       <li>Drag <strong>Kairos</strong> into <strong>Applications</strong>.</li>
-      <li>The first time, open Kairos: macOS refuses because the app is not signed with a paid Apple certificate. Go to <em>System Settings → Privacy &amp; Security</em>, click <strong>Open Anyway</strong> next to the Kairos message and confirm. You only do it once. (On macOS 14 or older, <strong>right click Kairos → Open</strong> also works.)</li>
-      <li>Kairos opens its window and the 🦉 owl appears in the menu bar.</li>
+      <li>Open Kairos. macOS may warn about an unidentified developer. Verify the source and your device policy before proceeding. If unsure, stop and check the release notes.</li>
+      <li>Look for the owl in the menu bar.</li>
     </ol>
 
     <h3>Permissions</h3>
@@ -58,11 +63,11 @@
     </ul>
 
     <h2 id="install-windows">Install on Windows</h2>
-    <p>Two versions are available. Choose the installer for everyday use.</p>
+    <p>Choose the installer for everyday use or the portable build to keep the database beside the app.</p>
     <h3>Installer (recommended)</h3>
     <ol>
-      <li>From the <a href="https://github.com/GppCalcagno/Kairos/releases/latest">latest release</a>, download <code>Kairos_x.y.z_x64-setup.exe</code> and run it.</li>
-      <li>If Windows says <em>"Windows protected your PC"</em>, click <strong>More info → Run anyway</strong>. It appears because the app isn't signed with a paid certificate.</li>
+      <li>Check <a href="./#download">available builds</a> for <code>Kairos_x.y.z_x64-setup.exe</code> and run the installer.</li>
+      <li>Windows may warn about an unknown publisher. Verify the source and follow your device policy. If unsure, stop and check the release notes.</li>
       <li>Kairos starts and the owl appears in the system tray, next to the clock. If you don't see it, click the <span class="kbd">^</span> arrow in the tray.</li>
     </ol>
     <h3>Portable</h3>
@@ -83,9 +88,9 @@
     <h2 id="timeline">The timeline</h2>
     <p>The <strong>Timeline</strong> tab shows one day. Use <span class="kbd">‹</span> <span class="kbd">›</span> to move between days.</p>
     <ul>
-      <li><strong>Sessions</strong> are the blocks: continuous activity, split when you're away for more than 5 minutes. Unlabeled sessions are gray and show what you did; labeled ones take their project's color.</li>
+      <li><strong>Sessions</strong> group activity separated by short breaks. Adjust the gap in Settings (default: 5 minutes). Project colors identify labeled time.</li>
       <li><strong>Click a session</strong> to see its summary on the right: active time, app switches, and the apps with their websites and VS Code projects. Small items are folded into <em>other</em>.</li>
-      <li><strong>Drag on the timeline</strong> to select any range, in 15-minute steps, and see what happened inside it.</li>
+      <li><strong>Drag on the timeline</strong> to select a range in 15-minute steps. Zoom to 2× or more for 5-minute steps.</li>
       <li>The <strong>8–19</strong> switch shows only work hours, fitted to your screen. When something happened outside them, a note tells you how much. Switch it off to see the whole day.</li>
       <li>With nothing selected, the panel summarizes the whole day.</li>
     </ul>
@@ -110,7 +115,7 @@
     <h2 id="dashboard">The dashboard</h2>
     <p>The <strong>Dashboard</strong> tab shows what happened in a period: <strong>Today</strong>, <strong>Last 7 days</strong>, <strong>Last 30 days</strong> or a <strong>Custom</strong> range.</p>
     <ul>
-      <li><strong>Active, Labeled, Unlabeled</strong>: tracked time, how much of it has a label (and what share), and what's left.</li>
+      <li><strong>Active, Labeled, Unlabeled</strong>: tracked time, project time including manual entries, and tracked time without a label. The coverage percentage refers only to tracked time.</li>
       <li><strong>Time per day</strong>: one bar per day, split by project, unlabeled time in gray on top. Hover for the details; <strong>click a day</strong> to open it in the timeline.</li>
       <li><strong>Projects</strong> and <strong>Apps, sites and VS Code projects</strong>: totals for the whole period.</li>
     </ul>
@@ -121,6 +126,7 @@
       <li><strong>Advanced settings</strong> (click to open):
         <ul>
           <li><strong>Tracking interval</strong>: 2, 5 or 10 seconds. Shorter is more precise, longer saves battery. Kairos also adapts by itself: at least 4 s on battery, 10 s when you're away or the screen is locked.</li>
+          <li><strong>Away after</strong> determines when tracking pauses. <strong>Session gap</strong> determines when a new block begins, including on past days.</li>
           <li><strong>Data folder</strong>: where the database lives, a single SQLite file, <code>kairos.db</code>.</li>
           <li><strong>Raw events</strong>: exactly what the tracker saved, day by day.</li>
         </ul>
@@ -128,7 +134,8 @@
     </ul>
 
     <h3 id="sync">Sync between computers</h3>
-    <p>In <strong>Settings → Sync</strong>, next to Google Drive click <strong>Connect</strong> and sign in with your Google account in the browser. Kairos creates a <code>Kairos</code> folder in your Drive and syncs every 5 minutes; do the same on your other computers with the same Google account. Kairos can only see the files it creates. See the <a href="privacy.html">privacy policy</a>.</p>
+    <p>In builds with sync configured, choose <strong>Settings → Sync → Connect</strong> and sign in with the same Google account on each computer. Review <a href="privacy.html#google">what gets uploaded</a> before connecting, especially on a work computer.</p>
+    <p>Kairos syncs at startup, about a minute after project or label changes and every 15 minutes (30 on battery). Choose <strong>Sync now</strong> to refresh manually. Avoid labeling the same time on two offline devices: the labels can overlap.</p>
 
     <h2 id="troubleshooting">Troubleshooting</h2>
     <h3>VS Code projects are not recognized (macOS)</h3>
@@ -138,7 +145,7 @@
     <h3>The status says "Paused: away" while I'm in a call</h3>
     <p>Calls in Zoom, Teams, Meet and videos on YouTube allow 90 minutes without input. Other apps pause after 5 minutes: move the mouse once in a while, or label the time afterwards.</p>
     <h3>Something looks wrong in the window</h3>
-    <p>Tracking runs separately from the window, so nothing is lost. Close the window and reopen it from the owl menu, and <a href="https://github.com/GppCalcagno/Kairos/issues">report the problem</a> with a screenshot.</p>
+    <p>Close the window and reopen it from the owl menu. Check Raw events in Settings. If you <a href="https://github.com/GppCalcagno/Kairos/issues">report a problem</a>, remove private details from screenshots first.</p>
 
     <h2 id="uninstall">Uninstall</h2>
     <ul>
