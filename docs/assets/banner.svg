@@ -25,9 +25,38 @@
       <circle cx="-194" cy="112" r="7" fill="#be4916"/>
     </g>
     <g font-family="'Segoe UI', Helvetica, Arial, sans-serif" fill="#24221f">
-      <text x="78" y="147" font-size="110" font-weight="700" letter-spacing="-5">Kairos</text>
-      <text x="82" y="232" font-size="56" letter-spacing="-2">Your day, <tspan fill="#b43e0c" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="61">remembered.</tspan></text>
-      <text x="84" y="302" font-size="27" fill="#585149">Automatic time tracking for macOS &amp; Windows</text>
+      <g transform="translate(78 43)">
+        <circle cx="10" cy="10" r="10" fill="#ffdec3"/>
+        <circle cx="10" cy="10" r="5" fill="#d75211"/>
+        <text x="33" y="17" fill="#a6380d" font-size="18" font-weight="700" letter-spacing="2.5">AUTOMATIC TIME TRACKING</text>
+      </g>
+      <text x="70" y="168" font-size="116" font-weight="700" letter-spacing="-6">Kairos</text>
+      <g transform="translate(435 105)">
+        <path d="M0 0v9m61-9v9m61-9v9m61-9v9m61-9v9M0 58v9m61-9v9m61-9v9m61-9v9m61-9v9" stroke="#c6ada0" stroke-width="2"/>
+        <rect y="18" width="86" height="30" rx="7" fill="#457dd2"/>
+        <rect x="91" y="18" width="26" height="30" rx="7" fill="#b2c9ee"/>
+        <rect x="122" y="18" width="77" height="30" rx="7" fill="#8865d9"/>
+        <rect x="204" y="18" width="40" height="30" rx="7" fill="#ef722e"/>
+        <path d="M260 6v55" stroke="#b43e0c" stroke-width="3"/>
+        <circle cx="260" cy="6" r="6" fill="#b43e0c"/>
+      </g>
+      <text x="76" y="245" font-size="56" letter-spacing="-2">Your day, <tspan fill="#b43e0c" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="61">remembered.</tspan></text>
+      <g transform="translate(78 285)" font-size="22" font-weight="600">
+        <g fill="#fffdf9" stroke="#e6d6c7" stroke-width="1.5">
+          <rect width="160" height="54" rx="16"/>
+          <rect x="174" width="190" height="54" rx="16"/>
+          <rect x="378" width="233" height="54" rx="16"/>
+        </g>
+        <g fill="none" stroke="#423a34" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="15" width="26" height="19" rx="3"/>
+          <path d="M33 34v5m-7 0h14"/>
+          <path d="M407 19l-8 8 8 8m14-16 8 8-8 8m-4-20-6 24" stroke="#b43e0c"/>
+        </g>
+        <path fill="#423a34" d="M195 15h11v11h-11zM209 15h11v11h-11zM195 29h11v11h-11zM209 29h11v11h-11z"/>
+        <text x="58" y="35">macOS</text>
+        <text x="232" y="35">Windows</text>
+        <text x="442" y="35">Open source</text>
+      </g>
     </g>
     <g transform="translate(920 96) scale(8)" shape-rendering="crispEdges">
       <path fill="#b73c0c" d="M1 1h3v1h2v1h2v1h8V3h2V2h2V1h3v17h-1v2h-2v1H4v-1H2v-2H1Z"/>
