@@ -1,19 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="384" viewBox="0 0 1280 384" role="img" aria-labelledby="title description">
+  <title id="title">Kairos — Your day, remembered.</title>
+  <desc id="description">Automatic time tracking for macOS and Windows. The orange pixel owl sits inside a clock dial.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFF7ED"/><stop offset="1" stop-color="#FDE3C8"/>
+    <linearGradient id="paper" x2="1" y2=".3">
+      <stop stop-color="#faf9f6"/>
+      <stop offset=".55" stop-color="#fff6eb"/>
+      <stop offset="1" stop-color="#ffdfbd"/>
     </linearGradient>
+    <clipPath id="frame"><rect width="1280" height="384" rx="28"/></clipPath>
   </defs>
-  <rect width="1280" height="360" rx="24" fill="url(#bg)"/>
-  <rect x="96" y="60" width="240" height="240" rx="54" fill="#F7F1EA" stroke="#F3D9BF" stroke-width="2"/>
-  <path fill="#C2410C" d="M132 92h14v14h-14zM146 92h14v14h-14zM272 92h14v14h-14zM286 92h14v14h-14zM132 106h14v14h-14zM146 106h14v14h-14zM272 106h14v14h-14zM286 106h14v14h-14zM132 176h14v14h-14zM286 176h14v14h-14zM132 190h14v14h-14zM286 190h14v14h-14zM132 204h14v14h-14zM286 204h14v14h-14zM132 218h14v14h-14zM286 218h14v14h-14zM132 232h14v14h-14zM286 232h14v14h-14z"/>
-  <path fill="#EA6A2A" d="M160 106h14v14h-14zM174 106h14v14h-14zM188 106h14v14h-14zM202 106h14v14h-14zM216 106h14v14h-14zM230 106h14v14h-14zM244 106h14v14h-14zM258 106h14v14h-14zM132 120h14v14h-14zM146 120h14v14h-14zM160 120h14v14h-14zM174 120h14v14h-14zM188 120h14v14h-14zM202 120h14v14h-14zM216 120h14v14h-14zM230 120h14v14h-14zM244 120h14v14h-14zM258 120h14v14h-14zM272 120h14v14h-14zM286 120h14v14h-14zM132 134h14v14h-14zM188 134h14v14h-14zM202 134h14v14h-14zM216 134h14v14h-14zM230 134h14v14h-14zM286 134h14v14h-14zM132 148h14v14h-14zM188 148h14v14h-14zM202 148h14v14h-14zM216 148h14v14h-14zM230 148h14v14h-14zM286 148h14v14h-14zM132 162h14v14h-14zM188 162h14v14h-14zM202 162h14v14h-14zM216 162h14v14h-14zM230 162h14v14h-14zM286 162h14v14h-14zM146 176h14v14h-14zM160 176h14v14h-14zM174 176h14v14h-14zM188 176h14v14h-14zM230 176h14v14h-14zM244 176h14v14h-14zM258 176h14v14h-14zM272 176h14v14h-14zM146 190h14v14h-14zM160 190h14v14h-14zM174 190h14v14h-14zM188 190h14v14h-14zM202 190h14v14h-14zM216 190h14v14h-14zM230 190h14v14h-14zM244 190h14v14h-14zM258 190h14v14h-14zM272 190h14v14h-14zM146 204h14v14h-14zM160 204h14v14h-14zM258 204h14v14h-14zM272 204h14v14h-14zM146 218h14v14h-14zM160 218h14v14h-14zM258 218h14v14h-14zM272 218h14v14h-14zM146 232h14v14h-14zM160 232h14v14h-14zM174 232h14v14h-14zM188 232h14v14h-14zM202 232h14v14h-14zM216 232h14v14h-14zM230 232h14v14h-14zM244 232h14v14h-14zM258 232h14v14h-14zM272 232h14v14h-14zM146 246h14v14h-14zM160 246h14v14h-14zM174 246h14v14h-14zM188 246h14v14h-14zM202 246h14v14h-14zM216 246h14v14h-14zM230 246h14v14h-14zM244 246h14v14h-14zM258 246h14v14h-14zM272 246h14v14h-14z"/>
-  <path fill="#FFFFFF" d="M146 134h14v14h-14zM160 134h14v14h-14zM174 134h14v14h-14zM244 134h14v14h-14zM258 134h14v14h-14zM272 134h14v14h-14zM146 148h14v14h-14zM174 148h14v14h-14zM244 148h14v14h-14zM272 148h14v14h-14zM146 162h14v14h-14zM160 162h14v14h-14zM174 162h14v14h-14zM244 162h14v14h-14zM258 162h14v14h-14zM272 162h14v14h-14z"/>
-  <path fill="#2A1A12" d="M160 148h14v14h-14zM258 148h14v14h-14z"/>
-  <path fill="#F5A524" d="M202 176h14v14h-14zM216 176h14v14h-14z"/>
-  <path fill="#F7C7A3" d="M174 204h14v14h-14zM188 204h14v14h-14zM202 204h14v14h-14zM216 204h14v14h-14zM230 204h14v14h-14zM244 204h14v14h-14zM174 218h14v14h-14zM188 218h14v14h-14zM202 218h14v14h-14zM216 218h14v14h-14zM230 218h14v14h-14zM244 218h14v14h-14z"/>
-  <path fill="#B45309" d="M174 260h14v14h-14zM244 260h14v14h-14z"/>
-  <text x="392" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="88" font-weight="700" fill="#1C1917" letter-spacing="-2">Kairos</text>
-  <text x="396" y="222" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="28" fill="#57534E">Automatic time tracking for macOS &amp; Windows.</text>
-  <text x="396" y="262" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="22" fill="#A8A29E">It watches. You label. You know where your time went.</text>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="384" fill="url(#paper)"/>
+    <g transform="translate(1016 192)" fill="none">
+      <g stroke="#e69b62" opacity=".4">
+        <circle r="270"/>
+        <circle r="224"/>
+        <circle r="186"/>
+      </g>
+      <circle r="156" fill="#fffaf2"/>
+      <circle r="151" stroke="#dd9766" stroke-width="10" stroke-dasharray="2 13.813"/>
+      <circle r="149" stroke="#ad420f" stroke-width="16" stroke-dasharray="4 74.016"/>
+      <circle r="186" stroke="#f66a1d" stroke-width="6" stroke-linecap="round" stroke-dasharray="194.78 974" transform="rotate(-90)"/>
+      <circle cx="161.08" cy="-93" r="9" fill="#f66a1d"/>
+      <circle cx="-194" cy="112" r="7" fill="#be4916"/>
+    </g>
+    <g font-family="'Segoe UI', Helvetica, Arial, sans-serif" fill="#24221f">
+      <text x="78" y="147" font-size="110" font-weight="700" letter-spacing="-5">Kairos</text>
+      <text x="82" y="232" font-size="56" letter-spacing="-2">Your day, <tspan fill="#b43e0c" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="61">remembered.</tspan></text>
+      <text x="84" y="302" font-size="27" fill="#585149">Automatic time tracking for macOS &amp; Windows</text>
+    </g>
+    <g transform="translate(920 96) scale(8)" shape-rendering="crispEdges">
+      <path fill="#b73c0c" d="M1 1h3v1h2v1h2v1h8V3h2V2h2V1h3v17h-1v2h-2v1H4v-1H2v-2H1Z"/>
+      <path fill="#d47811" d="M6 21h4v2H6zM14 21h4v2h-4z"/>
+      <path fill="#f66a1d" d="M2 2h2v3h16V2h2v13h-2v4h-1v1H5v-1H4v-4H2Z"/>
+      <path fill="#da4c0c" d="M1 13h2v4h1v1H2v-1H1zM3 14h1v2H3zM21 13h2v4h-1v1h-2v-1h1zM20 14h1v2h-1z"/>
+      <path fill="#ffdfac" d="M8 14h8v1h2v4h-2v1H8v-1H6v-4h2z"/>
+      <path fill="#ff9433" d="M2 5h6v1H2zM8 6h2v1H8zM10 7h1v2h-1zM16 5h6v1h-6zM14 6h2v1h-2zM13 7h1v2h-1zM7 16h2v1H7zM9 17h1v1H9zM11 18h2v1h-2zM14 17h1v1h-1zM15 16h2v1h-2z"/>
+      <path fill="#fffaf0" d="M4 7h6v1h1v4h-1v1H4v-1H3V8h1zM14 7h6v1h1v4h-1v1h-6v-1h-1V8h1z"/>
+      <path fill="#30211c" d="M6 8h1v1h1V8h1v1h1v2H9v1H6v-1H5V9h1zM15 8h1v1h1V8h1v1h1v2h-1v1h-3v-1h-1V9h1z"/>
+      <path fill="#ffc142" d="M10 12h4v1h-4z"/>
+      <path fill="#ffb41b" d="M11 13h2v1h-2z"/>
+    </g>
+  </g>
 </svg>

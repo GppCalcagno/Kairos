@@ -1,4 +1,4 @@
-# 🦉 Kairos <!-- omit from toc -->
+# [![Kairos — Your day, remembered. Automatic time tracking for macOS and Windows.](docs/assets/banner.svg)](https://gppcalcagno.github.io/Kairos/) <!-- omit from toc -->
 
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat&logo=tauri&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-core-000000?style=flat&logo=rust&logoColor=white)
@@ -15,8 +15,6 @@ The problem: I still had to start and stop timers, and the timeline was a side f
 **Kairos** does exactly that: it runs in the menu bar, records the apps, websites and VS Code projects you use, groups them into sessions, and lets you label a session in two clicks.
 
 *Kairos* (καιρός) is the Greek word for the right moment: time as you live it, not as the clock counts it.
-
-![Kairos](docs/assets/banner.svg)
 
 > 🌐 **Website, download and guide: [gppcalcagno.github.io/Kairos](https://gppcalcagno.github.io/Kairos/)**
 
