@@ -116,15 +116,20 @@ impl Sync {
     }
 
     /// Forgets the Google account. Data in Drive and on this computer stays.
-    pub fn disconnect(&self) {
-        google::delete_refresh_token();
-        // Let go of the database before taking the status (the sync thread takes
-        // them in the opposite order).
-        let _ = db::set_setting(&lock(&self.db), "sync_email", "");
-        let mut s = lock(&self.status);
-        s.connected = false;
-        s.email = None;
-        s.last_error = None;
+    /// If the sign-in can't be removed Kairos stays connected and says so: it
+    /// would connect again by itself at the next start.
+    pub fn disconnect(&self) -> google::R<()> {
+        google::delete_refresh_token()
+            .map_err(|e| format!("Still connected: the Google sign-in could not be removed from this computer ({e})."))?;
+        {
+            // From here on nothing is uploaded, not even by a sync already running.
+            let mut s = lock(&self.status);
+            s.connected = false;
+            s.email = None;
+            s.last_error = None;
+        }
+        db::set_setting(&lock(&self.db), "sync_email", "")
+            .map_err(|e| format!("Disconnected, but the account name is still stored on this computer ({e})."))
     }
 }
 
@@ -204,12 +209,14 @@ pub fn spawn(db: Db) -> Sync {
                     last_attempt = now;
                     lock(&status).syncing = true;
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_once(&db, &device_id, &mut token, now)
+                        run_once(&db, &device_id, &mut token, now, &|| lock(&status).connected)
                     }))
                     .unwrap_or_else(|_| Err("Unexpected error during sync.".into()));
                     let mut s = lock(&status);
                     s.syncing = false;
                     match result {
+                        // Disconnected while syncing: how it ended doesn't matter.
+                        _ if !s.connected => token = None,
                         Ok((devices, warning)) => {
                             s.last_sync_ms = Some(now);
                             s.last_error = warning;
@@ -218,7 +225,7 @@ pub fn spawn(db: Db) -> Sync {
                         Err(e) => {
                             token = None; // e.g. a 401: get a fresh token next time
                             if e == google::SIGNED_OUT {
-                                google::delete_refresh_token();
+                                let _ = google::delete_refresh_token(); // useless by now
                                 s.connected = false;
                             }
                             s.last_error = Some(e);
@@ -266,6 +273,7 @@ fn run_once(
     me: &str,
     token: &mut Option<(String, i64)>,
     started: i64,
+    still_connected: &dyn Fn() -> bool,
 ) -> google::R<(Vec<DeviceInfo>, Option<String>)> {
     // Access token (renewed when expired).
     if token.as_ref().is_none_or(|(_, until)| db::now_ms() >= *until) {
@@ -346,6 +354,9 @@ fn run_once(
     // 2. Upload this computer's state and the days of activity that changed.
     let existing: HashMap<&str, &str> = files.iter().map(|f| (f.name.as_str(), f.id.as_str())).collect();
     let upload = |name: &str, mime: &str, content: &[u8]| -> google::R<()> {
+        if !still_connected() {
+            return Err("Disconnected during the sync.".into());
+        }
         match existing.get(name) {
             Some(id) => drive.update(id, mime, content),
             None => drive.create(&folder, name, mime, content),

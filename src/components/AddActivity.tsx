@@ -1,6 +1,7 @@
 // Manual activity done away from the computer (meeting, call…). Secondary feature.
 import { useState } from "react";
 import { api, type Project } from "../lib/api";
+import { timeOnDay } from "../lib/format";
 import { LabelForm } from "./LabelEditor";
 
 type Props = {
@@ -10,21 +11,12 @@ type Props = {
   onCancel: () => void;
 };
 
-/** "14:30" on `day` → ms. */
-function timeOnDay(day: Date, hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number);
-  const d = new Date(day);
-  d.setHours(h, m, 0, 0);
-  return d.getTime();
-}
-
 export function AddActivity({ day, projects, onDone, onCancel }: Props) {
   const [start, setStart] = useState("09:00");
   const [end, setEnd] = useState("10:00");
 
   return (
     <div className="labels">
-      <div className="section-title">Add activity</div>
       <p className="hint">For time away from the computer: meetings, calls, workshops.</p>
       <LabelForm
         projects={projects}

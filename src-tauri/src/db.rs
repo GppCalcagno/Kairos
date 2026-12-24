@@ -102,36 +102,6 @@ pub fn device_id(conn: &Connection) -> rusqlite::Result<String> {
     Ok(id)
 }
 
-pub struct NewEvent<'a> {
-    pub device_id: &'a str,
-    pub start_ms: i64,
-    pub app: &'a str,
-    pub title: &'a str,
-    pub url: Option<&'a str>,
-    pub context_kind: Option<&'a str>,
-    pub context: Option<&'a str>,
-}
-
-pub fn insert_event(conn: &Connection, e: &NewEvent) -> rusqlite::Result<String> {
-    let id = uuid::Uuid::new_v4().to_string();
-    conn.execute(
-        "INSERT INTO activity_events
-           (id, device_id, start_ms, end_ms, app, title, url, context_kind, context)
-         VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![id, e.device_id, e.start_ms, e.app, e.title, e.url, e.context_kind, e.context],
-    )?;
-    Ok(id)
-}
-
-/// Moves the end of an event. Never before its start.
-pub fn set_event_end(conn: &Connection, id: &str, end_ms: i64) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE activity_events SET end_ms = MAX(start_ms, ?2) WHERE id = ?1",
-        params![id, end_ms],
-    )?;
-    Ok(())
-}
-
 #[derive(Debug, Serialize, serde::Deserialize, Clone, PartialEq)]
 pub struct EventRow {
     pub id: String,
@@ -143,6 +113,36 @@ pub struct EventRow {
     pub url: Option<String>,
     pub context_kind: Option<String>,
     pub context: Option<String>,
+}
+
+/// Stores an event, or moves the end of one that is already stored.
+pub fn save_event(conn: &Connection, e: &EventRow) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO activity_events
+           (id, device_id, start_ms, end_ms, app, title, url, context_kind, context)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(id) DO UPDATE SET end_ms = excluded.end_ms",
+        params![e.id, e.device_id, e.start_ms, e.end_ms, e.app, e.title, e.url, e.context_kind, e.context],
+    )?;
+    Ok(())
+}
+
+/// Saves a plain event in tests.
+#[cfg(test)]
+pub fn test_event(conn: &Connection, device_id: &str, start_ms: i64, end_ms: i64) -> EventRow {
+    let e = EventRow {
+        id: uuid::Uuid::new_v4().to_string(),
+        device_id: device_id.into(),
+        start_ms,
+        end_ms,
+        app: "VS Code".into(),
+        title: None,
+        url: None,
+        context_kind: None,
+        context: None,
+    };
+    save_event(conn, &e).unwrap();
+    e
 }
 
 /// Events overlapping [from_ms, to_ms), oldest first.
@@ -496,26 +496,13 @@ mod tests {
     }
 
     #[test]
-    fn insert_extend_and_query() {
+    fn save_move_end_and_query() {
         let c = mem();
-        let id = insert_event(
-            &c,
-            &NewEvent {
-                device_id: "d",
-                start_ms: 1000,
-                app: "Chrome",
-                title: "Reddit",
-                url: Some("https://reddit.com"),
-                context_kind: Some("site"),
-                context: Some("reddit.com"),
-            },
-        )
-        .unwrap();
-        set_event_end(&c, &id, 5000).unwrap();
-        set_event_end(&c, &id, 500).unwrap(); // before start → clamped to start
+        let mut e = test_event(&c, "d", 1000, 5000);
+        e.end_ms = 3000;
+        save_event(&c, &e).unwrap(); // same id: the end moves, no second row
         let rows = events_between(&c, 0, 10_000).unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].end_ms, 1000);
-        assert!(events_between(&c, 2000, 3000).unwrap().is_empty());
+        assert_eq!(rows, vec![e]);
+        assert!(events_between(&c, 3001, 4000).unwrap().is_empty());
     }
 }

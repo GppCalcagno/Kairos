@@ -1,12 +1,13 @@
 // Dashboard: what happened in a period (CLAUDE.md §6). No analysis, just the facts.
 // Charts follow the data-viz rules: thin marks, 2px gaps between stacked segments,
 // 4px rounded data ends, recessive grid, hover tooltips, names next to every color.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { api, type Dashboard as Data, type DayStat, type Project } from "../lib/api";
 import { useProjectTone } from "../lib/colors";
 import { SummaryTree } from "../components/SummaryPanel";
 import {
   MINUTE_MS,
+  coverage,
   dayBounds,
   fmtDate,
   fmtDuration,
@@ -37,9 +38,10 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
   const [preset, setPreset] = useState<Preset>("7d");
   const [customFrom, setCustomFrom] = useState(toDateInput(daysAgo(6)));
   const [customTo, setCustomTo] = useState(toDateInput(new Date()));
-  const [data, setData] = useState<Data | null>(null);
+  const [loaded, setLoaded] = useState<{ first: Date; last: Date; data: Data } | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, retry] = useReducer((n: number) => n + 1, 0);
 
   // Re-computed after midnight too (the 30 s refresh re-renders).
   const today = toDateInput(new Date());
@@ -58,7 +60,7 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
       try {
         const [d, p] = await Promise.all([api.dashboard(dayBounds(first, last)), api.projects()]);
         if (!alive) return;
-        setData(d);
+        setLoaded({ first, last, data: d });
         setProjects(p);
         setError(null);
       } catch (e) {
@@ -72,14 +74,16 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
       alive = false;
       stop?.();
     };
-  }, [first, last]);
+  }, [first, last, attempt]);
+  // Numbers are shown only under the period they belong to.
+  const data = loaded?.first === first && loaded.last === last ? loaded.data : null;
 
   const tone = useProjectTone();
   const byId = new Map(projects.map((p) => [p.id, p]));
   const nameOf = (id: string) => byId.get(id)?.name ?? "Deleted project";
   const colorOf = (id: string) => tone(byId.get(id)?.color);
 
-  const coverage = data && data.active_ms > 0 ? (data.active_ms - data.unlabeled_ms) / data.active_ms : 0;
+  const covered = data && coverage(data);
 
   return (
     <div className="dashboard">
@@ -103,16 +107,23 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
         </span>
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {data ? "Could not refresh these numbers" : "Could not load this period"}: {error}{" "}
+          <button className="link" onClick={retry}>
+            Retry
+          </button>
+        </p>
+      )}
 
-      {data && (
+      {data && covered && (
         <>
           <div className="tiles">
-            <Tile label="Active time" value={fmtDuration(data.active_ms)} note="tracked on this computer" />
+            <Tile label="Active time" value={fmtDuration(data.active_ms)} note="tracked on your computers" />
             <Tile
-              label="Labeled"
-              value={fmtDuration(data.labeled_ms)}
-              note={data.active_ms > 0 ? `${Math.round(coverage * 100)}% of active time` : "manual activities included"}
+              label="Labeled active"
+              value={fmtDuration(covered.labeledMs)}
+              note={covered.percent === null ? "no active time" : `${covered.percent}% of active time`}
             />
             <Tile label="Unlabeled" value={fmtDuration(data.unlabeled_ms)} note="active time without a label" />
           </div>
@@ -133,6 +144,12 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
           <div className="dash-columns">
             <section className="card">
               <h2>Projects</h2>
+              {data.labeled_ms > 0 && (
+                <p className="hint card-note">
+                  {fmtDuration(data.labeled_ms)} in total
+                  {data.manual_ms > 0 && <>, of which {fmtDuration(data.manual_ms)} added by hand</>}
+                </p>
+              )}
               {data.projects.length === 0 ? (
                 <p className="hint">No labels in this period.</p>
               ) : (

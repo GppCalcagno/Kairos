@@ -14,6 +14,7 @@ const STATE_LABEL: Record<TrackerState, string> = {
   idle: "Paused: away",
   locked: "Paused: screen locked",
   no_window: "No active window",
+  paused: "Paused",
 };
 
 type Tab = "timeline" | "dashboard" | "projects" | "settings";
@@ -25,7 +26,12 @@ export default function App() {
   const [picked, setPicked] = useState<number | null>(null);
   const todayStart = startOfDay(new Date()).getTime();
   const day = useMemo(() => new Date(picked ?? todayStart), [picked, todayStart]);
-  const setDay = (d: Date) => setPicked(isToday(d) ? null : d.getTime());
+  // "+ Add activity" is open in the Timeline.
+  const [adding, setAdding] = useState(false);
+  const setDay = (d: Date) => {
+    setPicked(isToday(d) ? null : d.getTime());
+    setAdding(false);
+  };
   const [tab, setTab] = useState<Tab>("timeline");
 
   useEffect(() => {
@@ -52,7 +58,9 @@ export default function App() {
       ? [t.app, t.context].filter(Boolean).join(" · ") + (t.since_ms ? ` · since ${fmtClock(t.since_ms)}` : "")
       : t?.state === "idle"
         ? `no input for ${fmtDuration(t.idle_s * 1000)}`
-        : "";
+        : t?.paused_until_ms
+          ? `until ${fmtClock(t.paused_until_ms)}`
+          : "";
 
   return (
     <div className="app">
@@ -77,11 +85,26 @@ export default function App() {
           </button>
         </nav>
         <div className="status" title={t?.title ?? ""}>
-          <span className={`dot ${t?.state ?? "starting"}`} />
-          <span className="status-label">{t ? STATE_LABEL[t.state] : "…"}</span>
+          <span className={`dot ${t?.error ? "error-dot" : (t?.state ?? "starting")}`} />
+          <span className="status-label">{t?.error ? "Recording interrupted" : t ? STATE_LABEL[t.state] : "…"}</span>
           {detail && <span className="status-detail">{detail}</span>}
+          {t?.paused_until_ms && (
+            <button className="small" onClick={() => api.resumeTracking()}>
+              Resume
+            </button>
+          )}
         </div>
       </header>
+
+      {t?.error && (
+        <div className="warning in-line" role="alert">
+          <p>
+            <strong>Recording interrupted.</strong> {t.error} Kairos keeps trying. Until this message goes away, don't
+            quit: what isn't saved yet is only in memory. Check the free disk space.
+          </p>
+          <button onClick={() => api.openDataFolder()}>Open data folder</button>
+        </div>
+      )}
 
       {status && !status.screen_recording && (
         <div className="warning">
@@ -99,19 +122,30 @@ export default function App() {
 
       {tab === "timeline" && (
         <div className="toolbar">
-        <button onClick={() => setDay(prevDay(day))} aria-label="Previous day">
-          ‹
-        </button>
-        <button onClick={() => setDay(nextDay(day))} disabled={isToday(day)} aria-label="Next day">
-          ›
-        </button>
-        <h1>{isToday(day) ? `Today, ${fmtDay(day)}` : fmtDay(day)}</h1>
-        {!isToday(day) && <button onClick={() => setPicked(null)}>Today</button>}
-      </div>
+          <div className="joined">
+            <button onClick={() => setDay(prevDay(day))} aria-label="Previous day">
+              ‹
+            </button>
+            <button onClick={() => setDay(nextDay(day))} disabled={isToday(day)} aria-label="Next day">
+              ›
+            </button>
+          </div>
+          <h1>{isToday(day) ? "Today" : fmtDay(day)}</h1>
+          {isToday(day) ? (
+            <span className="date">{fmtDay(day)}</span>
+          ) : (
+            <button onClick={() => setDay(new Date())}>Today</button>
+          )}
+          <button className="push" onClick={() => setAdding(true)}>
+            + Add activity
+          </button>
+        </div>
       )}
 
       <main className={`content ${tab === "timeline" ? "" : "padded"}`}>
-        {tab === "timeline" && <Timeline day={day} />}
+        {/* key: each day is a separate Timeline, so data, selection and late answers
+            of another day can never show up under this one. */}
+        {tab === "timeline" && <Timeline key={day.getTime()} day={day} adding={adding} setAdding={setAdding} />}
         {tab === "dashboard" && (
           <Dashboard
             onOpenDay={(ms) => {

@@ -95,7 +95,7 @@ pub fn monday_of<Tz: TimeZone>(tz: &Tz, ms: i64) -> NaiveDate {
 }
 
 /// Local midnight of `day` in Unix ms (01:00 when midnight doesn't exist because of DST).
-fn midnight<Tz: TimeZone>(tz: &Tz, day: NaiveDate) -> i64 {
+pub fn midnight<Tz: TimeZone>(tz: &Tz, day: NaiveDate) -> i64 {
     let at = |h| day.and_hms_opt(h, 0, 0).and_then(|t| tz.from_local_datetime(&t).earliest());
     at(0).or_else(|| at(1)).map(|t| t.timestamp_millis()).unwrap_or(0)
 }

@@ -5,9 +5,13 @@
 //! least 4 s on battery, and 10 s when away or locked. The open event is kept
 //! in memory and written to the database every 30 s (and at every change).
 //!
-//! The decision logic (`TrackerCore::step`, `next_interval_s`) is pure apart
-//! from the DB and is unit-tested. OS access lives in `mac.rs` / `windows.rs`
-//! behind the same function names.
+//! Nothing is dropped when a write fails (disk full, I/O error): events stay in
+//! memory with their exact start and end, and are written again at every look
+//! until SQLite confirms. Only what is still unsaved when the process ends is lost.
+//!
+//! The decision logic (`TrackerCore::decide`, `next_interval_s`) is pure and
+//! unit-tested. OS access lives in `mac.rs` / `windows.rs` behind the same
+//! function names.
 
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -20,10 +24,11 @@ pub mod windows;
 pub use windows as platform;
 
 use crate::context::{context_for, is_browser, is_lock_screen, is_passive, normalize_app};
-use crate::db::{self, Db, NewEvent};
+use crate::db::{self, Db, EventRow};
+use crate::recap;
 use rusqlite::Connection;
 use serde::Serialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -60,6 +65,8 @@ pub fn gap_limit_ms(interval_s: u64) -> i64 {
 /// One look at the computer.
 #[derive(Debug, Clone)]
 pub enum Observation {
+    /// The user paused tracking: the computer is not even looked at.
+    Paused,
     Locked,
     NoWindow,
     Window {
@@ -73,7 +80,7 @@ pub enum Observation {
 /// How long to wait before the next look.
 pub fn next_interval_s(chosen_s: u64, on_battery: bool, obs: &Observation) -> u64 {
     let away = match obs {
-        Observation::Locked => true,
+        Observation::Paused | Observation::Locked => true,
         // Usually a blip while switching app: keep the normal pace so the new app is seen quickly.
         Observation::NoWindow => false,
         Observation::Window { app, idle_s, .. } => is_lock_screen(app) || *idle_s >= AWAY_AFTER_IDLE_S,
@@ -90,7 +97,7 @@ pub fn next_interval_s(chosen_s: u64, on_battery: bool, obs: &Observation) -> u6
 /// What the UI shows in the status bar.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Status {
-    /// "starting" | "active" | "idle" | "locked" | "no_window"
+    /// "starting" | "active" | "idle" | "locked" | "no_window" | "paused"
     pub state: String,
     pub app: Option<String>,
     pub context: Option<String>,
@@ -100,17 +107,19 @@ pub struct Status {
     /// Seconds until the next look (after the adaptive rules).
     pub interval_s: u64,
     pub on_battery: bool,
+    /// Paused by the user until this moment.
+    pub paused_until_ms: Option<i64>,
+    /// Activity is not being recorded, and why. None = everything is saved.
+    pub error: Option<String>,
 }
 
 struct OpenEvent {
-    id: String,
-    app: String,
-    context: Option<String>,
-    start_ms: i64,
+    /// What goes in the database (`end_ms` is updated when saving).
+    row: EventRow,
     /// Last time it was seen (in memory).
     last_ms: i64,
-    /// End currently stored in the database.
-    saved_ms: i64,
+    /// End stored in the database (None: not stored yet).
+    saved_ms: Option<i64>,
     /// A call or video (longer idle limit, see `is_passive`).
     passive: bool,
     /// Last keyboard/mouse input, as of the last poll.
@@ -119,6 +128,11 @@ struct OpenEvent {
 
 pub struct TrackerCore {
     open: Option<OpenEvent>,
+    /// Closed events whose end is not in the database yet. Normally empty after
+    /// each step; they pile up only while writing fails.
+    unsaved: Vec<EventRow>,
+    /// Why the last write failed; None once everything is saved.
+    save_error: Option<String>,
     /// See `gap_limit_ms`; set by the loop before each step.
     pub gap_limit_ms: i64,
     /// Idle limit for normal apps (calls and videos use `PASSIVE_IDLE_LIMIT_S`).
@@ -129,6 +143,8 @@ impl Default for TrackerCore {
     fn default() -> Self {
         TrackerCore {
             open: None,
+            unsaved: Vec::new(),
+            save_error: None,
             gap_limit_ms: gap_limit_ms(DEFAULT_INTERVAL_S),
             idle_limit_s: DEFAULT_IDLE_LIMIT_MIN * 60,
         }
@@ -137,61 +153,86 @@ impl Default for TrackerCore {
 
 impl TrackerCore {
     /// Closes the open event at `end` (default: when it was last seen).
-    fn close(&mut self, conn: &Connection, end: Option<i64>) -> rusqlite::Result<()> {
+    fn close(&mut self, end: Option<i64>) {
         if let Some(o) = self.open.take() {
-            let end = end.unwrap_or(o.last_ms);
-            if end != o.saved_ms {
-                db::set_event_end(conn, &o.id, end)?;
+            let end_ms = end.unwrap_or(o.last_ms).max(o.row.start_ms);
+            // After a failed write, only a successful one proves that saving works again.
+            if o.saved_ms != Some(end_ms) || self.save_error.is_some() {
+                self.unsaved.push(EventRow { end_ms, ..o.row });
             }
         }
-        Ok(())
     }
 
     /// The screen got locked: if there had already been a minute without input
     /// (auto-lock, display sleep), the user left at the last input, so the event
     /// ends there; otherwise (locked by hand) at the last poll. Calls and videos
     /// end at the last poll.
-    fn close_for_lock(&mut self, conn: &Connection) -> rusqlite::Result<()> {
+    fn close_for_lock(&mut self) {
         let end = self.open.as_ref().map(|o| {
             let away = o.last_ms - o.last_input_ms >= AWAY_AFTER_IDLE_S as i64 * 1000;
             if away && !o.passive { o.last_input_ms.min(o.last_ms) } else { o.last_ms }
         });
-        self.close(conn, end)
+        self.close(end)
     }
 
-    /// Writes the open event's end to the database (before quitting, or in tests).
-    pub fn flush(&mut self, conn: &Connection) -> rusqlite::Result<()> {
+    /// Writes what is not in the database yet: closed events, then the open one
+    /// if it is new, if `FLUSH_MS` went by, or always with `now`. An event leaves
+    /// memory only after its write succeeded.
+    fn save(&mut self, conn: &Connection, now: bool) -> rusqlite::Result<()> {
+        while let Some(row) = self.unsaved.first() {
+            db::save_event(conn, row)?;
+            self.unsaved.remove(0);
+        }
         if let Some(o) = &mut self.open
-            && o.saved_ms != o.last_ms
+            && o.saved_ms.is_none_or(|saved| o.last_ms - saved >= if now { 1 } else { FLUSH_MS })
         {
-            db::set_event_end(conn, &o.id, o.last_ms)?;
-            o.saved_ms = o.last_ms;
+            o.row.end_ms = o.last_ms;
+            db::save_event(conn, &o.row)?;
+            o.saved_ms = Some(o.last_ms);
         }
         Ok(())
     }
 
-    pub fn step(&mut self, conn: &Connection, device_id: &str, now: i64, obs: Observation) -> rusqlite::Result<Status> {
+    /// Writes everything to the database (before quitting, or in tests).
+    pub fn flush(&mut self, conn: &Connection) -> rusqlite::Result<()> {
+        self.save(conn, true)
+    }
+
+    /// Takes one look into account, then saves. A failed save is reported in the
+    /// status and tried again at the next step.
+    pub fn step(&mut self, conn: &Connection, device_id: &str, now: i64, obs: Observation) -> Status {
+        let mut status = self.decide(device_id, now, obs);
+        self.save_error = self.save(conn, false).err().map(|e| e.to_string());
+        status.error = self.save_error.as_ref().map(|e| format!("Can't write to the database ({e})."));
+        status
+    }
+
+    fn decide(&mut self, device_id: &str, now: i64, obs: Observation) -> Status {
         // Computer was asleep (or we were frozen): end the event at the last poll.
         if self.open.as_ref().is_some_and(|o| now - o.last_ms > self.gap_limit_ms) {
-            self.close(conn, None)?;
+            self.close(None);
         }
 
         let (app, title, url, idle_s) = match obs {
+            Observation::Paused => {
+                self.close(None);
+                return status("paused", 0);
+            }
             Observation::Window { app, .. } if is_lock_screen(&app) => {
-                self.close_for_lock(conn)?;
-                return Ok(status("locked", 0));
+                self.close_for_lock();
+                return status("locked", 0);
             }
             Observation::Locked => {
-                self.close_for_lock(conn)?;
-                return Ok(status("locked", 0));
+                self.close_for_lock();
+                return status("locked", 0);
             }
             Observation::NoWindow => {
                 // While switching app the OS briefly reports no window: keep the
                 // event open (not extended). If it lasts, close it at the last poll.
                 if self.open.as_ref().is_some_and(|o| now - o.last_ms > NO_WINDOW_GRACE_MS) {
-                    self.close(conn, None)?;
+                    self.close(None);
                 }
-                return Ok(status("no_window", 0));
+                return status("no_window", 0);
             }
             Observation::Window { app, title, url, idle_s } => (app, title, url, idle_s),
         };
@@ -213,59 +254,49 @@ impl TrackerCore {
                     last_input.max(o.last_ms - limit(o.passive)).min(o.last_ms)
                 }
             });
-            self.close(conn, end)?;
-            return Ok(status("idle", idle_s));
+            self.close(end);
+            return status("idle", idle_s);
         }
 
         let ctx = context_for(&app, &title, url.as_deref());
         let ctx_value = ctx.as_ref().map(|c| c.value().to_string());
 
         match &mut self.open {
-            Some(o) if o.app == app && o.context == ctx_value => {
+            Some(o) if o.row.app == app && o.row.context == ctx_value => {
                 o.last_ms = now;
                 o.last_input_ms = last_input;
-                if now - o.saved_ms >= FLUSH_MS {
-                    db::set_event_end(conn, &o.id, now)?;
-                    o.saved_ms = now;
-                }
             }
             _ => {
-                self.close(conn, Some(now))?;
-                let id = db::insert_event(
-                    conn,
-                    &NewEvent {
-                        device_id,
-                        start_ms: now,
-                        app: &app,
-                        title: &title,
-                        url: url.as_deref(),
-                        context_kind: ctx.as_ref().map(|c| c.kind()),
-                        context: ctx_value.as_deref(),
-                    },
-                )?;
+                self.close(Some(now));
                 self.open = Some(OpenEvent {
-                    id,
-                    app: app.clone(),
-                    context: ctx_value.clone(),
-                    start_ms: now,
+                    row: EventRow {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        device_id: device_id.to_string(),
+                        start_ms: now,
+                        end_ms: now,
+                        app: app.clone(),
+                        title: Some(title.clone()),
+                        url,
+                        context_kind: ctx.as_ref().map(|c| c.kind().to_string()),
+                        context: ctx_value.clone(),
+                    },
                     last_ms: now,
-                    saved_ms: now,
+                    saved_ms: None,
                     passive,
                     last_input_ms: last_input,
                 });
             }
         }
 
-        let o = self.open.as_ref().expect("just set");
-        Ok(Status {
+        Status {
             state: "active".into(),
             app: Some(app),
             context: ctx_value,
             title: Some(title),
-            since_ms: Some(o.start_ms),
+            since_ms: self.open.as_ref().map(|o| o.row.start_ms),
             idle_s,
             ..Default::default()
-        })
+        }
     }
 }
 
@@ -340,6 +371,8 @@ pub struct Tracker {
     core: Arc<Mutex<TrackerCore>>,
     chosen_s: Arc<AtomicU64>,
     idle_min: Arc<AtomicU64>,
+    /// Paused by the user until this moment (Unix ms; in the past = not paused).
+    paused_until: Arc<AtomicI64>,
     /// Wakes the tracker thread, so a new interval applies at once.
     wake: Sender<()>,
     db: Db,
@@ -373,16 +406,40 @@ impl Tracker {
         Ok(())
     }
 
-    /// Saves the open event now (called when the app quits).
+    /// Pauses tracking until `until_ms`, or resumes it (None). Stored, so the
+    /// pause also holds after a restart; it ends by itself, also during sleep.
+    pub fn set_paused_until(&self, until_ms: Option<i64>) -> Result<(), String> {
+        let until = until_ms.unwrap_or(0);
+        self.paused_until.store(until, Ordering::Relaxed);
+        let _ = self.wake.send(());
+        db::set_setting(&lock(&self.db), PAUSED_UNTIL_KEY, &until.to_string()).map_err(|e| e.to_string())
+    }
+
+    fn paused_until_ms(&self) -> Option<i64> {
+        Some(self.paused_until.load(Ordering::Relaxed)).filter(|until| *until > db::now_ms())
+    }
+
+    /// Saves everything now (called when the app quits).
     pub fn flush(&self) {
         let conn = lock(&self.db);
-        let _ = lock(&self.core).flush(&conn);
+        if let Err(e) = lock(&self.core).flush(&conn) {
+            eprintln!("tracker: the last activity could not be saved: {e}");
+        }
     }
 }
 
-/// Starts the tracker thread. It runs until the app exits.
-pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
-    let (device_id, chosen, idle_min) = {
+const PAUSED_UNTIL_KEY: &str = "paused_until_ms";
+
+/// The next local midnight after `now_ms` ("Pause until tomorrow").
+pub fn next_midnight<Tz: chrono::TimeZone>(tz: &Tz, now_ms: i64) -> i64 {
+    let today = tz.timestamp_millis_opt(now_ms).earliest().map(|t| t.date_naive()).unwrap_or_default();
+    recap::midnight(tz, today + chrono::Days::new(1))
+}
+
+/// Starts the tracker thread. It runs until the app exits. `on_change` is called
+/// from that thread when the pause or the error in the status changes.
+pub fn spawn(db: Db, status: Arc<Mutex<Status>>, on_change: impl Fn(&Status) + Send + 'static) -> Tracker {
+    let (device_id, chosen, idle_min, paused_until) = {
         let conn = lock(&db);
         let chosen = db::get_setting(&conn, "tracking_interval_s")
             .ok()
@@ -391,13 +448,15 @@ pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
             .filter(|s| INTERVAL_CHOICES_S.contains(s))
             .unwrap_or(DEFAULT_INTERVAL_S);
         let idle_min = db::minutes_setting(&conn, "idle_limit_min", &IDLE_CHOICES_MIN, DEFAULT_IDLE_LIMIT_MIN);
-        (db::device_id(&conn).expect("cannot read device id"), chosen, idle_min)
+        let paused_until = db::get_setting(&conn, PAUSED_UNTIL_KEY).ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(0);
+        (db::device_id(&conn).expect("cannot read device id"), chosen, idle_min, paused_until)
     };
     let (wake, woken) = channel::<()>();
     let tracker = Tracker {
         core: Arc::new(Mutex::new(TrackerCore::default())),
         chosen_s: Arc::new(AtomicU64::new(chosen)),
         idle_min: Arc::new(AtomicU64::new(idle_min)),
+        paused_until: Arc::new(AtomicI64::new(paused_until)),
         wake,
         db: db.clone(),
     };
@@ -415,35 +474,40 @@ pub fn spawn(db: Db, status: Arc<Mutex<Status>>) -> Tracker {
                     power_checked = Instant::now();
                 }
                 let chosen = t.interval_s();
+                let paused_until_ms = t.paused_until_ms();
                 // A bug in one poll must never stop tracking for the rest of the day.
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     // A slow look (e.g. a browser slow to give its URL) is not sleep.
                     let looked = Instant::now();
-                    let obs = observer.observe();
+                    let obs = if paused_until_ms.is_some() { Observation::Paused } else { observer.observe() };
                     let look_ms = looked.elapsed().as_millis() as i64;
                     let next = next_interval_s(chosen, on_battery, &obs);
                     let conn = lock(&t.db);
                     let mut core = lock(&t.core);
                     core.gap_limit_ms = gap_limit_ms(waited_s) + look_ms;
                     core.idle_limit_s = t.idle_limit_min() * 60;
-                    core.step(&conn, &device_id, db::now_ms(), obs).map(|s| (s, next))
+                    (core.step(&conn, &device_id, db::now_ms(), obs), next)
                 }));
-                waited_s = match result {
-                    Ok(Ok((mut s, next))) => {
-                        s.interval_s = next;
-                        s.on_battery = on_battery;
-                        *lock(&status) = s;
-                        next
-                    }
-                    Ok(Err(e)) => {
-                        eprintln!("tracker: database error: {e}");
-                        chosen
-                    }
-                    Err(_) => {
-                        eprintln!("tracker: poll panicked, continuing");
-                        chosen
-                    }
+                let mut now = match result {
+                    Ok((s, next)) => Status { interval_s: next, ..s },
+                    // Say so instead of leaving the last (healthy) status on screen.
+                    Err(_) => Status {
+                        state: "no_window".into(),
+                        interval_s: chosen,
+                        error: Some("Can't read the active window (internal error).".into()),
+                        ..Default::default()
+                    },
                 };
+                now.on_battery = on_battery;
+                now.paused_until_ms = paused_until_ms;
+                waited_s = now.interval_s;
+                let before = std::mem::replace(&mut *lock(&status), now.clone());
+                if (before.paused_until_ms, &before.error) != (now.paused_until_ms, &now.error) {
+                    if let Some(e) = &now.error {
+                        eprintln!("tracker: {e}");
+                    }
+                    on_change(&now);
+                }
                 // Wait, unless a new interval was chosen (then look again at once).
                 let _ = woken.recv_timeout(Duration::from_secs(waited_s));
             }
@@ -481,7 +545,7 @@ mod tests {
         let (c, mut t) = setup();
         for i in 0..5 {
             let title = format!("file{i}.rs — robopack — Visual Studio Code");
-            t.step(&c, "d", 1000 + i * 2000, win("VS Code", &title, None, 0)).unwrap();
+            t.step(&c, "d", 1000 + i * 2000, win("VS Code", &title, None, 0));
         }
         let ev = events(&c, &mut t);
         assert_eq!(ev.len(), 1);
@@ -492,9 +556,9 @@ mod tests {
     #[test]
     fn switching_site_starts_new_event_without_gaps() {
         let (c, mut t) = setup();
-        t.step(&c, "d", 0, win("Chrome", "A", Some("https://reddit.com/a"), 0)).unwrap();
-        t.step(&c, "d", 2000, win("Chrome", "B", Some("https://old.reddit.com/b"), 0)).unwrap();
-        t.step(&c, "d", 4000, win("Chrome", "C", Some("https://github.com"), 0)).unwrap();
+        t.step(&c, "d", 0, win("Chrome", "A", Some("https://reddit.com/a"), 0));
+        t.step(&c, "d", 2000, win("Chrome", "B", Some("https://old.reddit.com/b"), 0));
+        t.step(&c, "d", 4000, win("Chrome", "C", Some("https://github.com"), 0));
         let ev = events(&c, &mut t);
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].context.as_deref(), Some("reddit.com"));
@@ -517,7 +581,7 @@ mod tests {
         let mut now = from;
         while now <= to {
             let idle_s = ((now - last_input_ms).max(0) / 1000) as u64;
-            s = t.step(c, "d", now, win(app, "x", url, idle_s)).unwrap();
+            s = t.step(c, "d", now, win(app, "x", url, idle_s));
             now += 2000;
         }
         s
@@ -580,12 +644,12 @@ mod tests {
         let (c, mut t) = setup();
         // Last input at 10 s, the screen locks by itself at 2 minutes.
         poll_range(&mut t, &c, 0, 120_000, 10_000, "Telegram", None);
-        t.step(&c, "d", 122_000, Observation::Locked).unwrap();
+        t.step(&c, "d", 122_000, Observation::Locked);
         assert_eq!(events(&c, &mut t)[0].end_ms, 10_000);
         // Locked by hand while working: ends at the last poll.
         let (c, mut t) = setup();
         poll_range(&mut t, &c, 0, 120_000, 118_000, "Telegram", None);
-        t.step(&c, "d", 122_000, Observation::Locked).unwrap();
+        t.step(&c, "d", 122_000, Observation::Locked);
         assert_eq!(events(&c, &mut t)[0].end_ms, 120_000);
     }
 
@@ -594,9 +658,70 @@ mod tests {
         let (c, mut t) = setup();
         poll_range(&mut t, &c, 0, 3_600_000, 3_600_000, "VS Code", None);
         // The OS suddenly reports 49 days of idle.
-        t.step(&c, "d", 3_602_000, win("VS Code", "x", None, 4_000_000)).unwrap();
+        t.step(&c, "d", 3_602_000, win("VS Code", "x", None, 4_000_000));
         // At most the idle limit (5 min) is taken back from the last poll.
         assert_eq!(events(&c, &mut t)[0].end_ms, 3_600_000 - 300_000);
+    }
+
+    #[test]
+    fn failed_writes_are_kept_and_retried_with_the_same_times() {
+        let (c, mut t) = setup();
+        let writable = |yes: bool| c.pragma_update(None, "query_only", !yes).unwrap();
+        poll_range(&mut t, &c, 0, 10_000, 10_000, "Telegram", None);
+
+        // The disk is full while the user changes app twice.
+        writable(false);
+        for (from, to, app) in [(12_000, 20_000, "Finder"), (22_000, 28_000, "Notes")] {
+            let s = poll_range(&mut t, &c, from, to, to, app, None);
+            assert_eq!(s.state, "active");
+            assert!(s.error.is_some());
+        }
+        assert!(t.flush(&c).is_err()); // quitting now reports it instead of hiding it
+
+        // Writing works again: the next poll saves everything, with the real times.
+        writable(true);
+        let s = poll_range(&mut t, &c, 30_000, 30_000, 30_000, "Notes", None);
+        assert_eq!(s.error, None);
+        let ev: Vec<_> = events(&c, &mut t).into_iter().map(|e| (e.app, e.start_ms, e.end_ms)).collect();
+        let expected = [("Telegram", 0, 12_000), ("Finder", 12_000, 22_000), ("Notes", 22_000, 30_000)];
+        assert_eq!(ev, expected.map(|(app, start, end)| (app.to_string(), start, end)));
+    }
+
+    #[test]
+    fn a_failed_close_keeps_the_back_dated_end() {
+        let (c, mut t) = setup();
+        // Last input at 10 s; the write fails right when the user is found away.
+        poll_range(&mut t, &c, 0, 310_000, 10_000, "Telegram", None);
+        c.pragma_update(None, "query_only", true).unwrap();
+        let s = poll_range(&mut t, &c, 312_000, 330_000, 10_000, "Telegram", None);
+        assert_eq!(s.state, "idle");
+        assert!(s.error.is_some()); // still there while idle: nothing was saved yet
+        c.pragma_update(None, "query_only", false).unwrap();
+        let s = poll_range(&mut t, &c, 332_000, 332_000, 10_000, "Telegram", None);
+        assert_eq!(s.error, None);
+        let ev = events(&c, &mut t);
+        assert_eq!(ev.len(), 1);
+        assert_eq!(ev[0].end_ms, 10_000); // no invented time
+    }
+
+    #[test]
+    fn no_event_spans_a_pause() {
+        let (c, mut t) = setup();
+        poll_range(&mut t, &c, 0, 10_000, 10_000, "Telegram", None);
+        assert_eq!(t.step(&c, "d", 12_000, Observation::Paused).state, "paused");
+        t.step(&c, "d", 22_000, Observation::Paused);
+        // Resumed in the same app: a new event.
+        poll_range(&mut t, &c, 24_000, 30_000, 30_000, "Telegram", None);
+        let ev: Vec<_> = events(&c, &mut t).iter().map(|e| (e.start_ms, e.end_ms)).collect();
+        assert_eq!(ev, vec![(0, 10_000), (24_000, 30_000)]);
+    }
+
+    #[test]
+    fn until_tomorrow_is_the_next_local_midnight() {
+        let tz = chrono::FixedOffset::east_opt(3600).unwrap();
+        let midnight = 1_797_120_000_000 - 3_600_000; // 2026-12-13 00:00 +01:00
+        assert_eq!(next_midnight(&tz, midnight - 1), midnight);
+        assert_eq!(next_midnight(&tz, midnight), midnight + 24 * 3_600_000);
     }
 
     #[test]
@@ -610,10 +735,10 @@ mod tests {
     #[test]
     fn lock_closes_event() {
         let (c, mut t) = setup();
-        t.step(&c, "d", 0, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
-        t.step(&c, "d", 2000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
-        assert_eq!(t.step(&c, "d", 4000, Observation::Locked).unwrap().state, "locked");
-        t.step(&c, "d", 60_000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        t.step(&c, "d", 0, win("Safari", "x", Some("https://a.com"), 0));
+        t.step(&c, "d", 2000, win("Safari", "x", Some("https://a.com"), 0));
+        assert_eq!(t.step(&c, "d", 4000, Observation::Locked).state, "locked");
+        t.step(&c, "d", 60_000, win("Safari", "x", Some("https://a.com"), 0));
         let ev = events(&c, &mut t);
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].end_ms, 2000);
@@ -623,10 +748,10 @@ mod tests {
     #[test]
     fn short_no_window_during_app_switch_leaves_no_hole() {
         let (c, mut t) = setup();
-        t.step(&c, "d", 0, win("VS Code", "a — robopack", None, 0)).unwrap();
-        t.step(&c, "d", 2000, Observation::NoWindow).unwrap();
-        t.step(&c, "d", 4000, Observation::NoWindow).unwrap();
-        t.step(&c, "d", 6000, win("WhatsApp", "WhatsApp", None, 0)).unwrap();
+        t.step(&c, "d", 0, win("VS Code", "a — robopack", None, 0));
+        t.step(&c, "d", 2000, Observation::NoWindow);
+        t.step(&c, "d", 4000, Observation::NoWindow);
+        t.step(&c, "d", 6000, win("WhatsApp", "WhatsApp", None, 0));
         let ev = events(&c, &mut t);
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].end_ms, 6000);
@@ -636,13 +761,13 @@ mod tests {
     #[test]
     fn long_no_window_closes_event_at_last_poll() {
         let (c, mut t) = setup();
-        t.step(&c, "d", 0, win("Finder", "Downloads", None, 0)).unwrap();
+        t.step(&c, "d", 0, win("Finder", "Downloads", None, 0));
         let mut now = 2000;
         while now <= 20_000 {
-            t.step(&c, "d", now, Observation::NoWindow).unwrap();
+            t.step(&c, "d", now, Observation::NoWindow);
             now += 2000;
         }
-        t.step(&c, "d", 22_000, win("Finder", "Downloads", None, 0)).unwrap();
+        t.step(&c, "d", 22_000, win("Finder", "Downloads", None, 0));
         let ev = events(&c, &mut t);
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].end_ms, 0);
@@ -652,8 +777,8 @@ mod tests {
     #[test]
     fn lock_screen_app_counts_as_locked() {
         let (c, mut t) = setup();
-        t.step(&c, "d", 0, win("VS Code", "a — robopack", None, 0)).unwrap();
-        let s = t.step(&c, "d", 2000, win("loginwindow", "", None, 0)).unwrap();
+        t.step(&c, "d", 0, win("VS Code", "a — robopack", None, 0));
+        let s = t.step(&c, "d", 2000, win("loginwindow", "", None, 0));
         assert_eq!(s.state, "locked");
         let ev = events(&c, &mut t);
         assert_eq!(ev.len(), 1);
@@ -665,13 +790,13 @@ mod tests {
         let (c, mut t) = setup();
         let raw = |c: &Connection| db::events_between(c, 0, i64::MAX).unwrap();
         t.gap_limit_ms = gap_limit_ms(10); // 10-second interval: 20 s between polls is normal
-        t.step(&c, "d", 0, win("Telegram", "Chat", None, 0)).unwrap();
-        t.step(&c, "d", 10_000, win("Telegram", "Chat", None, 0)).unwrap();
+        t.step(&c, "d", 0, win("Telegram", "Chat", None, 0));
+        t.step(&c, "d", 10_000, win("Telegram", "Chat", None, 0));
         assert_eq!(raw(&c)[0].end_ms, 0); // still only in memory
-        t.step(&c, "d", 30_000, win("Telegram", "Chat", None, 0)).unwrap();
+        t.step(&c, "d", 30_000, win("Telegram", "Chat", None, 0));
         assert_eq!(raw(&c)[0].end_ms, 30_000); // 30 s → saved
-        t.step(&c, "d", 34_000, win("Telegram", "Chat", None, 0)).unwrap();
-        t.step(&c, "d", 36_000, win("Chrome", "x", Some("https://a.com"), 0)).unwrap();
+        t.step(&c, "d", 34_000, win("Telegram", "Chat", None, 0));
+        t.step(&c, "d", 36_000, win("Chrome", "x", Some("https://a.com"), 0));
         assert_eq!(raw(&c)[0].end_ms, 36_000); // app change → saved at once
     }
 
@@ -692,8 +817,8 @@ mod tests {
     fn longer_intervals_are_not_mistaken_for_sleep() {
         let (c, mut t) = setup();
         t.gap_limit_ms = gap_limit_ms(10);
-        t.step(&c, "d", 0, win("Telegram", "Chat", None, 0)).unwrap();
-        t.step(&c, "d", 10_500, win("Telegram", "Chat", None, 0)).unwrap();
+        t.step(&c, "d", 0, win("Telegram", "Chat", None, 0));
+        t.step(&c, "d", 10_500, win("Telegram", "Chat", None, 0));
         assert_eq!(events(&c, &mut t).len(), 1);
         assert_eq!(events(&c, &mut t)[0].end_ms, 10_500);
     }
@@ -701,10 +826,10 @@ mod tests {
     #[test]
     fn sleep_gap_closes_event_at_last_poll() {
         let (c, mut t) = setup();
-        t.step(&c, "d", 0, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
-        t.step(&c, "d", 2000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        t.step(&c, "d", 0, win("Safari", "x", Some("https://a.com"), 0));
+        t.step(&c, "d", 2000, win("Safari", "x", Some("https://a.com"), 0));
         // laptop lid closed for an hour
-        t.step(&c, "d", 3_602_000, win("Safari", "x", Some("https://a.com"), 0)).unwrap();
+        t.step(&c, "d", 3_602_000, win("Safari", "x", Some("https://a.com"), 0));
         let ev = events(&c, &mut t);
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].end_ms, 2000);

@@ -174,20 +174,7 @@ mod tests {
 
     /// One continuous activity event from `from` to `to` minutes.
     fn activity(c: &Connection, from: i64, to: i64) {
-        let id = db::insert_event(
-            c,
-            &db::NewEvent {
-                device_id: "d",
-                start_ms: from * MIN,
-                app: "VS Code",
-                title: "",
-                url: None,
-                context_kind: None,
-                context: None,
-            },
-        )
-        .unwrap();
-        db::set_event_end(c, &id, to * MIN).unwrap();
+        db::test_event(c, "d", from * MIN, to * MIN);
     }
 
     fn new(from: i64, to: Option<i64>) -> NewLabel {
@@ -257,12 +244,7 @@ mod tests {
     fn another_computer_never_closes_an_open_label() {
         let c = setup();
         // An open label made on the PC; the PC's activity synced so far ends at 20.
-        let id = db::insert_event(
-            &c,
-            &db::NewEvent { device_id: "pc", start_ms: 0, app: "Edge", title: "", url: None, context_kind: None, context: None },
-        )
-        .unwrap();
-        db::set_event_end(&c, &id, 20 * MIN).unwrap();
+        db::test_event(&c, "pc", 0, 20 * MIN);
         create(&c, &new(0, None), "pc", MIN).unwrap();
         // An hour later it looks over from here, but only the PC may store the end.
         assert_eq!(ranges(&c, 60), vec![(0, 20, false)]);

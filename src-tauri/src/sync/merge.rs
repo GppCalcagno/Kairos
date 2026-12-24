@@ -235,16 +235,6 @@ mod tests {
         .unwrap();
     }
 
-    fn event(c: &Connection, device: &str, start: i64, end: i64) -> String {
-        let id = db::insert_event(
-            c,
-            &db::NewEvent { device_id: device, start_ms: start, app: "VS Code", title: "", url: None, context_kind: None, context: None },
-        )
-        .unwrap();
-        db::set_event_end(c, &id, end).unwrap();
-        id
-    }
-
     #[test]
     fn utc_days_round_trip() {
         assert_eq!(utc_day(0), "1970-01-01");
@@ -297,9 +287,9 @@ mod tests {
         let mac = fresh();
         let win = fresh();
         let day_start = utc_day_start("2026-12-13").unwrap();
-        let id = event(&mac, "mac", day_start + 1000, day_start + 5000);
-        event(&mac, "mac", day_start + DAY_MS + 10, day_start + DAY_MS + 20); // next day
-        event(&mac, "other", day_start + 2000, day_start + 3000); // not mine: not exported
+        let mut e = db::test_event(&mac, "mac", day_start + 1000, day_start + 5000);
+        db::test_event(&mac, "mac", day_start + DAY_MS + 10, day_start + DAY_MS + 20); // next day
+        db::test_event(&mac, "other", day_start + 2000, day_start + 3000); // not mine: not exported
 
         assert_eq!(changed_activity_days(&mac, "mac", 0).unwrap(), vec!["2026-12-13", "2026-12-14"]);
         assert_eq!(changed_activity_days(&mac, "mac", day_start + DAY_MS).unwrap(), vec!["2026-12-14"]);
@@ -310,14 +300,16 @@ mod tests {
         assert_eq!(import_activity(&win, &file, "win").unwrap(), 0); // idempotent
 
         // The event kept growing on the Mac: the new end arrives.
-        db::set_event_end(&mac, &id, day_start + 9000).unwrap();
+        e.end_ms = day_start + 9000;
+        db::save_event(&mac, &e).unwrap();
         let file = export_activity_day(&mac, "mac", "2026-12-13").unwrap();
         assert_eq!(import_activity(&win, &file, "win").unwrap(), 1);
         assert_eq!(db::events_between(&win, 0, i64::MAX).unwrap()[0].end_ms, day_start + 9000);
 
         // Then the Mac moved the end back to the last input (the user had left):
         // the computer that owns the event is right, also when the end shrinks.
-        db::set_event_end(&mac, &id, day_start + 4000).unwrap();
+        e.end_ms = day_start + 4000;
+        db::save_event(&mac, &e).unwrap();
         let file = export_activity_day(&mac, "mac", "2026-12-13").unwrap();
         assert_eq!(import_activity(&win, &file, "win").unwrap(), 1);
         assert_eq!(db::events_between(&win, 0, i64::MAX).unwrap()[0].end_ms, day_start + 4000);

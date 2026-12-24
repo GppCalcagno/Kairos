@@ -73,6 +73,18 @@ export function fromDateInput(v: string): Date {
   return new Date(y, m - 1, d);
 }
 
+/** "14:30" on `day` → ms. */
+export function timeOnDay(day: Date, hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return new Date(day).setHours(h, m, 0, 0);
+}
+
+/** How much of the tracked time has a label. Percent is null without tracked time. */
+export function coverage(t: { active_ms: number; unlabeled_ms: number }): { labeledMs: number; percent: number | null } {
+  const labeledMs = t.active_ms - t.unlabeled_ms;
+  return { labeledMs, percent: t.active_ms > 0 ? Math.round((labeledMs / t.active_ms) * 100) : null };
+}
+
 /** Local midnights from `first` to the day after `last` (N days → N+1 bounds). */
 export function dayBounds(first: Date, last: Date): number[] {
   const out: number[] = [];

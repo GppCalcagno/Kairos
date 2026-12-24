@@ -1,7 +1,7 @@
 // Types and calls for the Rust commands (src-tauri/src/lib.rs).
 import { invoke } from "@tauri-apps/api/core";
 
-export type TrackerState = "starting" | "active" | "idle" | "locked" | "no_window";
+export type TrackerState = "starting" | "active" | "idle" | "locked" | "no_window" | "paused";
 
 export type TrackerStatus = {
   state: TrackerState;
@@ -13,6 +13,10 @@ export type TrackerStatus = {
   /** Seconds until the next look, after the adaptive rules. */
   interval_s: number;
   on_battery: boolean;
+  /** Paused from the tray until this moment. */
+  paused_until_ms: number | null;
+  /** Activity is not being recorded, and why. */
+  error: string | null;
 };
 
 export type StatusReply = {
@@ -92,11 +96,23 @@ export type Dashboard = {
   from_ms: number;
   to_ms: number;
   active_ms: number;
+  /** All project time, manual activities included. */
   labeled_ms: number;
   unlabeled_ms: number;
+  /** The part of `labeled_ms` added by hand (it can overlap active time). */
+  manual_ms: number;
   projects: ProjectTime[];
   days: DayStat[];
   summary: Summary;
+};
+
+/** Everything the Timeline shows for one day, read at the same moment. */
+export type DayReply = {
+  totals: Dashboard;
+  sessions: Session[];
+  labels: Label[];
+  projects: Project[];
+  session_gap_ms: number;
 };
 
 export type AutostartReply = { available: boolean; enabled: boolean };
@@ -121,7 +137,7 @@ export type SyncStatus = {
 export const api = {
   status: () => invoke<StatusReply>("get_status"),
   events: (fromMs: number, toMs: number) => invoke<EventRow[]>("get_events", { fromMs, toMs }),
-  sessions: (fromMs: number, toMs: number) => invoke<Session[]>("get_sessions", { fromMs, toMs }),
+  day: (fromMs: number, toMs: number) => invoke<DayReply>("get_day", { fromMs, toMs }),
   summary: (fromMs: number, toMs: number) => invoke<Summary>("get_summary", { fromMs, toMs }),
   projects: () => invoke<Project[]>("list_projects"),
   projectColors: () => invoke<string[]>("project_colors"),
@@ -129,7 +145,6 @@ export const api = {
   updateProject: (id: string, name: string, color: string) => invoke<void>("update_project", { id, name, color }),
   setProjectArchived: (id: string, archived: boolean) => invoke<void>("set_project_archived", { id, archived }),
   deleteProject: (id: string) => invoke<void>("delete_project", { id }),
-  labels: (fromMs: number, toMs: number) => invoke<Label[]>("get_labels", { fromMs, toMs }),
   createLabel: (label: NewLabel) => invoke<string>("create_label", { label }),
   updateLabel: (id: string, projectId: string, description: string | null) =>
     invoke<void>("update_label", { id, projectId, description }),
@@ -147,5 +162,7 @@ export const api = {
   syncConnect: () => invoke<void>("sync_connect"),
   syncNow: () => invoke<void>("sync_now"),
   syncDisconnect: () => invoke<void>("sync_disconnect"),
+  resumeTracking: () => invoke<void>("resume_tracking"),
+  openDataFolder: () => invoke<void>("open_data_folder"),
   requestScreenRecording: () => invoke<boolean>("request_screen_recording"),
 };

@@ -23,6 +23,12 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
   const [error, setError] = useState<string | null>(null);
 
   const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  const disconnect = async () => {
+    setDisconnectError(null);
+    await api.syncDisconnect().catch((e) => setDisconnectError(String(e)));
+    setSync(await api.syncStatus());
+  };
   const [options, setOptions] = useState<TrackingOptions | null>(null);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   // Raw events are only loaded while "Advanced settings" is open.
@@ -123,9 +129,13 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
                 <button disabled={sync.syncing} onClick={() => api.syncNow()}>
                   Sync now
                 </button>
-                <button onClick={() => api.syncDisconnect()}>Disconnect</button>
+                <button onClick={disconnect}>Disconnect</button>
               </div>
             </div>
+            <p className="hint">
+              Disconnect stops syncing and forgets the sign-in on this computer. Files already on Drive stay there; to
+              also revoke Kairos' access to your Google account, go to myaccount.google.com/permissions.
+            </p>
             {sync.devices.length > 0 && (
               <div className="devices">
                 {sync.devices.map((d) => (
@@ -140,6 +150,7 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
             )}
           </>
         )}
+        {disconnectError && <p className="error">{disconnectError}</p>}
         {sync?.last_error && <p className="error">{sync.last_error}</p>}
 
         <details className="advanced" onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
@@ -217,6 +228,9 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
           <div className="setting-block">
             <div className="setting-title">Data folder</div>
             <div className="hint mono">{dataDir ?? "…"}</div>
+            <div>
+              <button onClick={() => api.openDataFolder()}>Open folder</button>
+            </div>
           </div>
 
           <div className="setting-block">
@@ -231,7 +245,7 @@ export function Settings({ dataDir, tracker }: { dataDir: string | undefined; tr
               </button>
               <span>{isToday(rawDay) ? `Today, ${fmtDay(rawDay)}` : fmtDay(rawDay)}</span>
             </div>
-            {advancedOpen && <RawEvents day={rawDay} />}
+            {advancedOpen && <RawEvents key={rawDay.getTime()} day={rawDay} />}
           </div>
         </details>
       </section>

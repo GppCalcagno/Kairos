@@ -63,12 +63,12 @@ export function LabelEditor({ target, labels, projects, onChanged }: Props) {
 
   return (
     <div className="labels">
-      <div className="section-title">Label</div>
       {labels.map((l) =>
         editing !== null && editing !== "new" && editing.id === l.id ? (
           <LabelForm
             key={l.id}
             initial={l}
+            submitLabel="Save"
             projects={projects}
             onCancel={() => setEditing(null)}
             onSave={async (projectId, description) => {
@@ -181,12 +181,12 @@ export function LabelForm({ initial, projects, hint, children, submitLabel, onSa
     <form className="label-form" onSubmit={submit}>
       {children}
       <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} />
-      <input
-        className="input"
-        placeholder="Description (optional)"
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-      />
+      <label className="field">
+        <span>
+          Description <span className="hint">Optional</span>
+        </span>
+        <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
       {hint && <p className="hint">{hint}</p>}
       {error && <p className="error">{error}</p>}
       <div className="form-actions">
@@ -195,8 +195,8 @@ export function LabelForm({ initial, projects, hint, children, submitLabel, onSa
             Cancel
           </button>
         )}
-        <button type="submit" className="primary" disabled={busy || !projectId}>
-          {submitLabel ?? "Save label"}
+        <button type="submit" className="primary" tabIndex={0} disabled={busy || !projectId}>
+          {submitLabel ?? "Add label"}
         </button>
       </div>
     </form>
@@ -223,18 +223,22 @@ function ProjectPicker({
   }
 
   return (
-    <div className="project-picker">
-      <span className="swatch" style={{ background: current ? tone(current.color) : "var(--line)" }} />
-      <select className="input" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
-        <option value="" disabled>
-          Choose a project…
-        </option>
-        {options.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
+    <label className="field">
+      Project
+      <span className="project-picker">
+        <span className="swatch" style={{ background: current ? tone(current.color) : "var(--line)" }} />
+        {/* Explicit tabIndex: macOS web views skip menus and buttons with Tab otherwise. */}
+        <select className="input" tabIndex={0} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+          <option value="" disabled>
+            Choose a project…
           </option>
-        ))}
-      </select>
-    </div>
+          {options.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </span>
+    </label>
   );
 }

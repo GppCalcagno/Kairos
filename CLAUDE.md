@@ -66,7 +66,7 @@ Out of scope: automatic categorization, analysis/insights inside the app, import
 | Tray and autostart | Tauri tray, `tauri-plugin-autostart`, `tauri-plugin-single-instance` | A second instance would track everything twice (installed builds only: development builds skip the plugin so they can run next to the installed app). Start at login is on by default in installed builds (toggle in Settings); the login item passes `--hidden`, so Kairos starts silently in the menu bar / tray. The window is not created at startup (`"create": false` in `tauri.conf.json`): `show_main_window` creates it at normal launches and from the tray/Dock, and closing it destroys it (`RunEvent::ExitRequested` with no code is prevented, so the app keeps running). |
 | Google token | `keyring` | macOS Keychain / Windows Credential Manager. |
 | Charts | plain HTML/CSS (no chart library) | Only bars and lists are needed; CSS keeps them light and fully styled. Follow the data-viz rules: validated palette, thin marks, 2px gaps in stacks, 4px rounded ends, recessive grid, hover tooltips, a name next to every color. |
-| Tests | `cargo test` (core), `vitest` (UI) | |
+| Tests | `cargo test` (core), `npm test` (UI: `vitest` + Testing Library, fake backend) | |
 
 **Why not Electron:** its only advantage was having everything in TypeScript, i.e. readable. Since the code isn't read, Tauri wins on size, RAM and native API access.
 
@@ -102,10 +102,12 @@ Out of scope: automatic categorization, analysis/insights inside the app, import
    - idle for more than the **idle limit** (Settings → Advanced "Away after": 2 / 5 / 10 / 15 min, default 5, setting `idle_limit_min`): the event end is **back-dated** to the last input;
    - screen locked (also when the lock screen app — `loginwindow` / `LockApp` — is in front, or another macOS user has the screen): ends at the last poll, or at the **last input** if there had already been ≥ 60 s without input (auto-lock / display sleep while away; calls and videos excluded);
    - computer asleep: two polls more than 15 s apart → the event ends at the last poll.
+   - **paused by the user** from the tray (15 minutes / 1 hour / until tomorrow = next local midnight; setting `paused_until_ms`, wall clock, so it also holds after a restart or sleep): the window is not even read. "Resume" is in the tray and in the header.
 4. **"No foreground window"** for less than 10 s (happens while switching apps) does not interrupt the event.
 5. **Idle exceptions**: with Zoom/Meet/Teams in front, or a video site (YouTube…), the idle limit is 90 minutes, so calls aren't cut. The limit of the **open** event counts: if a call ends and another app comes to the front with no input, the call ends at the last poll, not at the last input. A back-dated end never goes further back than the open event's limit (guards against bogus idle values). Time spent reading the window/URL is added to the sleep-gap limit, so a slow browser is not taken for sleep.
 6. **Coming back from a long pause** (> 15 min), a notification asks whether to record that time as an entry (e.g. meeting). Ignored → nothing happens. *(step 7)*
-7. **Sessions** are computed on the fly, never stored: events separated by less than the **session gap** (Settings → Advanced: 2 / 5 / 10 / 15 min, default 5, setting `session_gap_min`, read via `db::session_gap_ms`). Changing it regroups past days too.
+7. **Failed writes** (disk full, I/O error): an event leaves memory only after SQLite confirmed it; until then it is written again at every poll with its exact start and end (`TrackerCore::save`, tested). Meanwhile `Status.error` is set: the header says "Recording interrupted", the tray tooltip changes (plus a "!" in the Mac menu bar). At risk: what is still unsaved when the process ends.
+8. **Sessions** are computed on the fly, never stored: events separated by less than the **session gap** (Settings → Advanced: 2 / 5 / 10 / 15 min, default 5, setting `session_gap_min`, read via `db::session_gap_ms`). Changing it regroups past days too.
 
 ---
 
@@ -167,6 +169,8 @@ My Drive/Kairos/
 4. Write the **weekly recaps** (this week, last week, and weeks whose labels or own activity changed), again only if their content changed. State and recaps are skipped by comparing a SHA-256 of the content without timestamps with the one stored in `sync_uploaded`.
 5. Store `sync_last_ms` and the known devices (`sync_devices`, shown in Settings). Another computer's "last sync" = the newest `modifiedTime` of its files.
 
+**Disconnect** removes the token from the keychain; if that fails Kairos stays connected and says so. A sync already running stops before its next upload.
+
 **Weekly recap** (`recap.rs`, tested): what the `/life-recap` skill reads. Monday–Sunday in local time, same numbers as the Dashboard (`dashboard::build`), names instead of ids, minutes instead of ms: totals (active / labeled / unlabeled), time per project, per computer, per day (with that day's labels: time, project, description, manual), and the app → site / VS Code project breakdown. **No window titles or URLs.** Every computer writes its own copy with the data of all computers (after sync they have the same data): for a week, read the most recently modified one. Weeks with no activity and no labels get no file.
 
 Each device writes only its own files: no write conflicts. Offline-first. Deletions travel as tombstones. Known limits: a project created with the same name on two computers before syncing appears twice (archive one); labels made on two computers for the same moment can overlap.
@@ -198,8 +202,8 @@ Shows **what happened** in the chosen period, with no analysis or advice.
 
 **Content:**
 - **Active time = time covered by any computer, counted once** (`summary::union`): a video on the PC during work on the Mac is one hour, not two. Same for session and summary totals; per-computer splits (recap `devices`) are not merged.
-- Three tiles: **active time**, **labeled time** (with % of active time covered) and **unlabeled time**;
-- **Time per project**, from labels;
+- Three tiles: **active time**, **labeled active** (= active − unlabeled, with its %) and **unlabeled time**. The same three numbers of one day are in the strip above the Timeline (`coverage` in `format.ts`);
+- **Time per project**, from labels, with the total and how much of it was added by hand (`manual_ms`; it can overlap active time, so it is never obtained by subtraction);
 - **Time per day** (periods of 2+ days): bars stacked by project (largest at the bottom), unlabeled time in neutral gray on top, legend below, tooltip with the breakdown on hover;
 - **Apps, sites and VS Code projects**: the hierarchical summary of §4 over the whole period;
 - device filter (all, Mac, Windows): **after sync** (step 6), when there is more than one device.
@@ -287,9 +291,9 @@ GitHub Actions with `tauri-apps/tauri-action`, matrix `macos-latest` + `windows-
 
 ### Branding
 - **Project colors**: the validated 8-color categorical palette in `db.rs` `PROJECT_COLORS` (light steps stored in the DB); `src/lib/colors.ts` shows each with its own dark step in dark mode. Validated with the dataviz skill's `validate_palette.js` on the Kairos surfaces (`#ffffff` light, `#1f1c19` dark): all checks pass; light-mode contrast is below 3:1 for some hues, so a name is always shown next to a color. Migration 2 moved old project colors to the nearest palette hue.
-- Name **Kairos**. Mascot/icon: a sober **pixel-art orange owl** in flat colors (it quietly watches what you do). Not cartoonish: no gradients, blush or effects.
-- **Style**: professional and precise like Linear/Raycast, but **light, airy and not too serious**. **Follows the system appearance** (light/dark via `prefers-color-scheme`). Light theme: warm neutrals (`#FAFAF9` background, white panels, `#1C1917` text), one **orange** accent (`#F97316`) and amber (`#F59E0B`) for paused states. Rounded corners (12px), thin borders, very soft shadows. Tokens in `src/styles.css`.
-- Icon sources in `assets/` (`icon.svg`, `tray.svg`). Regenerate with `npx tauri icon assets/icon.svg` (then delete `src-tauri/icons/android` and `ios`); the tray icon is the 64×64 output of `assets/tray.svg` (black pixel owl with transparent eyes, macOS template, with a deliberate transparent margin so it is not oversized in the menu bar). Pixel shapes are drawn as one `<path>` per color to avoid anti-aliasing seams.
+- Name **Kairos**. Mascot/icon: a sober **pixel-art orange owl** on a 24×24 grid, the same drawing in the app icon, `public/owl.png`, the website and the banner, in flat colors (it quietly watches what you do). Not cartoonish: no gradients, blush or effects.
+- **Style**: professional and precise like Linear/Raycast, but **light, airy and not too serious**. **Follows the system appearance** (light/dark via `prefers-color-scheme`). Light theme: warm neutrals (`#FAFAF9` background, white panels, `#1C1917` text), one **orange** accent (`#F97316`, `--accent`: marks, dots, bars) with a darker `--action` (`#C2410C`) for text, outlines and buttons, so all text reaches 4.5:1 in both themes; amber (`#F59E0B`) for paused states. Rounded corners (12px), thin borders, very soft shadows. Tokens in `src/styles.css`.
+- Icon sources in `assets/` (`icon.svg`, `tray.svg`). Regenerate with `npx tauri icon assets/icon.svg` (then delete `src-tauri/icons/android` and `ios`); the tray icon is the 64×64 output of `npx tauri icon assets/tray.svg -o <temp folder>`, copied to `src-tauri/icons/tray-template.png` (black owl with transparent eyes, macOS template, with a deliberate transparent margin so it is not oversized in the menu bar). Pixel shapes are drawn as one `<path>` per color to avoid anti-aliasing seams.
 
 ---
 
@@ -301,7 +305,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 ├── assets/                  # icon sources (SVG)
 ├── docs/                    # website on GitHub Pages (index.html landing, guide.html install & usage, assets/)
 ├── README.md                # GitHub README (install & usage live on the website)
-├── src/                     # React UI: App.tsx (shell), views/ (Timeline, RawEvents), components/ (SummaryPanel), lib/ (api, format)
+├── src/                     # React UI: App.tsx (shell), views/ (Timeline, RawEvents), components/ (SummaryPanel, LabelEditor, RangeFields…), lib/ (api, format), App.test.tsx
 ├── src-tauri/
 │   ├── Info.plist           # macOS permission texts
 │   ├── icons/               # generated app icons + tray-template.png
@@ -323,7 +327,7 @@ tg_tracker/                  # repo folder (name chosen by the user)
 ## 11. Roadmap
 
 1. **Reliable tracker**: foreground window, URL, context (domain and workspace), idle, lock and sleep saved to SQLite. *Tracking first: everything else depends on the quality of this data.* ← **in validation**
-2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline in 15-minute steps to summarize any range; the panel shows the whole day when nothing is selected; an "8–19" toggle, on by default and remembered, fits work hours to the window, with a note when there is activity outside them)
+2. **Timeline and session summary**: Calendar view with the hierarchical summary of §4. ← **done** (click a session, or drag on the timeline in 15-minute steps to summarize any range; the panel shows the whole day when nothing is selected; a session shows the activity first and its label below; Enter opens it, Esc closes it, and its start/end can be typed instead of dragged; below 850 px the panel covers the timeline; each day is a separate `Timeline` instance (`key`), so data of another day can never show up; an "8–19" toggle, on by default and remembered, fits work hours to the window, with a note when there is activity outside them)
 3. **Labels and projects**: label sessions/ranges (one label per moment, project required), open labels following an ongoing session, Projects tab (the only place to create/edit projects), manual activities. Raw events tab kept to inspect what is saved. ← **done**
 4. **Dashboard** with period selector. ← **done**
 5. ~~Import/export~~: dropped (see §7).
@@ -344,12 +348,12 @@ tg_tracker/                  # repo folder (name chosen by the user)
   - a physical Windows PC, best;
   - a VM on the Mac (Parallels or UTM with Windows 11 ARM): fine for development, but browser URLs and screen lock must still be checked on a real PC before daily use.
 - Claude Code on **both** machines, same repo and same CLAUDE.md. On Windows: `git pull`, test, fix Windows-specific issues there.
-- Run in development: `npm run tauri dev`. Rust tests: `cd src-tauri && cargo test`.
+- Run in development: `npm run tauri dev`. Rust tests: `cd src-tauri && cargo test`. UI tests: `npm test`.
 - UI tabs: Timeline · Dashboard · Projects · Settings. **Raw events** live in Settings → *Advanced settings* (collapsible), with the tracking interval and the data folder.
 
 ### CI (GitHub Actions) — free plan, minutes are scarce
 - The user has the **free GitHub plan**: Actions minutes are limited, macOS minutes cost ~10x and Windows ~2x. **Never push on your own: push only when the user says so.** Until then work locally: commit as often as useful, run `cargo test` locally.
-- Push to `main`: `cargo test` + `cargo clippy` on **macOS and Windows**. Docs/icon/website-only changes (`**.md`, `assets/**`, `docs/**`) don't trigger CI (add `[skip ci]` to a commit message to skip it on purpose); a newer push cancels an older running one. Manual run: `gh workflow run build`.
+- Push to `main`: `npm test`, `cargo test` + `cargo clippy` on **macOS and Windows**. Docs/icon/website-only changes (`**.md`, `assets/**`, `docs/**`) don't trigger CI (add `[skip ci]` to a commit message to skip it on purpose); a newer push cancels an older running one. Manual run: `gh workflow run build`.
 - **Manual run** (GitHub → Actions → build → "Run workflow", or `gh workflow run build`): job `windows-app` builds the **Windows app to download** from the run's *Artifacts* (`kairos-windows`: NSIS installer `Kairos_x.y.z_x64-setup.exe` + `kairos-portable-windows.zip`), kept 30 days. Tests don't run on manual runs.
 - `v*` tag: `tauri-action` builds the macOS and Windows apps into a draft release; the Windows portable zip is uploaded as an artifact. Tags only for real releases.
 - **No** local cross-compilation to Windows: experimental and fragile with Tauri. That's what CI is for.

@@ -65,9 +65,27 @@ pub fn save_refresh_token(token: &str) -> R<()> {
     keyring_entry()?.set_password(token).map_err(|e| e.to_string())
 }
 
-pub fn delete_refresh_token() {
-    if let Ok(e) = keyring_entry() {
-        let _ = e.delete_credential();
+pub fn delete_refresh_token() -> R<()> {
+    removed(keyring_entry()?.delete_credential())
+}
+
+/// Nothing to remove is fine: what matters is that the token is gone.
+fn removed(result: keyring::Result<()>) -> R<()> {
+    match result {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_real_failure_keeps_the_sign_in() {
+        assert!(removed(Ok(())).is_ok());
+        assert!(removed(Err(keyring::Error::NoEntry)).is_ok()); // already absent
+        assert!(removed(Err(keyring::Error::NoStorageAccess("locked".into()))).is_err());
     }
 }
 

@@ -1,65 +1,67 @@
 // Right-hand panel: "what did I do in this time slot" (CLAUDE.md §4).
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { Summary, SummaryItem } from "../lib/api";
 import { fmtClock, fmtDuration } from "../lib/format";
 
 type Props = {
-  /** "Today", "Session", "Selection"… */
+  /** "Whole day", "Selected session"… */
   label: string;
+  /** null = not known (still loading, or a form that has no summary). */
   summary: Summary | null;
-  /** True for a whole day: show the first–last activity instead of 00:00–00:00. */
-  wholeRange?: boolean;
-  /** Time covered by labels, shown next to the active time. */
-  labeledMs?: number;
-  onClear?: () => void;
-  /** Label editor / add-activity form, shown above the activity breakdown. */
+  /** Shown instead of the first–last activity: the editable range of a selection. */
+  range?: ReactNode;
+  /** "Unlabeled", "Partly labeled"… */
+  badge?: string;
+  onClose: () => void;
+  /** The whole-day panel can only be closed in small windows, where it covers the timeline. */
+  closeOnlyWhenNarrow?: boolean;
+  /** Extra note under the numbers. */
+  note?: ReactNode;
+  /** Label editor / add-activity form: stays in view at the bottom while the rest scrolls. */
   children?: ReactNode;
+  ref?: Ref<HTMLElement>;
 };
 
-const spanFrom = (s: Summary, whole?: boolean) => (whole && s.first_ms !== null ? s.first_ms : s.start_ms);
-const spanTo = (s: Summary, whole?: boolean) => (whole && s.last_ms !== null ? s.last_ms : s.end_ms);
-
-export function SummaryPanel({ label, summary, wholeRange, labeledMs, onClear, children }: Props) {
+export function SummaryPanel({ label, summary, range, badge, onClose, closeOnlyWhenNarrow, note, children, ref }: Props) {
   return (
-    <aside className="panel">
+    // tabIndex -1: receives the focus when opened with the keyboard.
+    <aside className="panel" aria-label={label} ref={ref} tabIndex={-1}>
       <div className="panel-head">
         <div className="eyebrow">
           {label}
-          {onClear && (
-            <button className="link" onClick={onClear} title="Back to the whole day">
-              Clear
-            </button>
-          )}
+          <button className={`close ${closeOnlyWhenNarrow ? "only-narrow" : ""}`} tabIndex={0} onClick={onClose} aria-label="Close">
+            ✕
+          </button>
         </div>
-        {summary && (
-          <>
+        {range ??
+          (summary && summary.first_ms !== null && summary.last_ms !== null && (
             <h3>
-              {/* Whole day → first to last activity; selection → the selected range. */}
-              {fmtClock(spanFrom(summary, wholeRange))} – {fmtClock(spanTo(summary, wholeRange))}
+              {fmtClock(summary.first_ms)} – {fmtClock(summary.last_ms)}
             </h3>
-            <div className="meta">
-              <strong>{fmtDuration(summary.active_ms)}</strong> active
-              {summary.switches > 0 && <> · {summary.switches} app switches</>}
-              {labeledMs !== undefined && labeledMs > 0 && <> · {fmtDuration(labeledMs)} labeled</>}
-            </div>
-            {summary.headline && (
-              <p className="headline">
-                Mostly <span>{summary.headline}</span>
-              </p>
-            )}
-          </>
+          ))}
+        {summary && (
+          <div className="meta">
+            <strong>{fmtDuration(summary.active_ms)}</strong> active
+            {summary.switches > 0 && <> · {summary.switches} app switches</>}
+            {badge && <span className="tag">{badge}</span>}
+          </div>
         )}
+        {summary?.headline && !range && (
+          <p className="headline">
+            Mostly <span>{summary.headline}</span>
+          </p>
+        )}
+        {note}
       </div>
 
-      {children}
-
-      {summary && summary.apps.length > 0 && <div className="section-title">What you did</div>}
-      {summary && summary.apps.length > 0 ? (
-        <SummaryTree summary={summary} />
-      ) : (
-        <p className="empty">No activity recorded here.</p>
+      {summary && (
+        <div>
+          <div className="section-title">What you did</div>
+          {summary.apps.length > 0 ? <SummaryTree summary={summary} /> : <p className="empty">No activity recorded here.</p>}
+        </div>
       )}
 
+      {children && <div className="panel-foot">{children}</div>}
     </aside>
   );
 }
