@@ -7,6 +7,7 @@
 //! - `activity-<device>-<YYYY-MM-DD>.json.gz`: one UTC day of that computer's
 //!   activity. Only the owner ever changes its events, so merging is "insert, or
 //!   take the owner's end" (it grows while in use, and shrinks when idle is back-dated).
+//!   Web addresses are left out: they stay on the computer that recorded them.
 
 use crate::db::EventRow;
 use rusqlite::{params, Connection};
@@ -135,12 +136,12 @@ pub fn changed_activity_days(conn: &Connection, device_id: &str, since_ms: i64) 
     Ok(days)
 }
 
-/// One UTC day of this computer's activity (events starting in that day).
+/// One UTC day of this computer's activity (events starting in that day), without web addresses.
 pub fn export_activity_day(conn: &Connection, device_id: &str, day: &str) -> rusqlite::Result<ActivityFile> {
     let from = utc_day_start(day).unwrap_or(0);
     let events = conn
         .prepare(
-            "SELECT id, device_id, start_ms, end_ms, app, title, url, context_kind, context
+            "SELECT id, device_id, start_ms, end_ms, app, title, context_kind, context
              FROM activity_events WHERE device_id = ?1 AND start_ms >= ?2 AND start_ms < ?3 ORDER BY start_ms",
         )?
         .query_map(params![device_id, from, from + DAY_MS], |r| {
@@ -151,13 +152,23 @@ pub fn export_activity_day(conn: &Connection, device_id: &str, day: &str) -> rus
                 end_ms: r.get(3)?,
                 app: r.get(4)?,
                 title: r.get(5)?,
-                url: r.get(6)?,
-                context_kind: r.get(7)?,
-                context: r.get(8)?,
+                url: None,
+                context_kind: r.get(6)?,
+                context: r.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(ActivityFile { format_version: FORMAT_VERSION, device_id: device_id.to_string(), day: day.to_string(), events })
+}
+
+/// Takes the web addresses out of a file written by an older Kairos.
+/// `None` if there are none, so the file can stay as it is.
+pub fn without_addresses(mut file: ActivityFile) -> Option<ActivityFile> {
+    let mut found = false;
+    for e in &mut file.events {
+        found |= e.url.take().is_some();
+    }
+    found.then_some(file)
 }
 
 // ---------- Import (files from other computers → this database) ----------
@@ -316,5 +327,33 @@ mod tests {
 
         // A computer never imports its own activity back.
         assert_eq!(import_activity(&mac, &file, "mac").unwrap(), 0);
+    }
+
+    #[test]
+    fn web_addresses_never_leave_the_computer() {
+        let mac = fresh();
+        let day_start = utc_day_start("2026-12-13").unwrap();
+        let mut e = db::test_event(&mac, "mac", day_start + 1000, day_start + 5000);
+        e.title = Some("Pull requests".into());
+        e.url = Some("https://github.com/me/secret/pulls".into());
+        e.context_kind = Some("site".into());
+        e.context = Some("github.com".into());
+        mac.execute(
+            "UPDATE activity_events SET title = ?2, url = ?3, context_kind = ?4, context = ?5 WHERE id = ?1",
+            params![e.id, e.title, e.url, e.context_kind, e.context],
+        )
+        .unwrap();
+
+        // The file has everything but the address, which is still on the Mac.
+        let file = export_activity_day(&mac, "mac", "2026-12-13").unwrap();
+        let clean = EventRow { url: None, ..e.clone() };
+        assert_eq!(file.events, vec![clean.clone()]);
+        assert_eq!(db::events_between(&mac, 0, i64::MAX).unwrap()[0].url, e.url);
+
+        // Files of older versions: only the address goes away, and only once.
+        let old = ActivityFile { events: vec![e, clean.clone()], ..file };
+        let new = without_addresses(old).unwrap();
+        assert_eq!(new.events, vec![clean.clone(), clean]);
+        assert_eq!(without_addresses(new), None);
     }
 }

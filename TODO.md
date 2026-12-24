@@ -15,9 +15,9 @@ Ticked items are implemented on `main` (2026-12-24) but not released yet; the ot
 
 ## P1 — Privacy and user control
 
-- [ ] **Offer reduced-detail sync.** Before connecting, explain what leaves the device. In [activity export](src-tauri/src/sync/merge.rs), omit title and URL from the outgoing copy in reduced mode; keep timestamps, app, domain and workspace for summaries. Disclose that workspace names, project names and descriptions can still be sensitive. Preserve the source database.
-  - **Decision before shipping:** choose the default for existing connections and whether to offer a separate rewrite of previously uploaded days. Changing future exports does not erase earlier copies, Drive revisions or imported details on other devices. Imports currently update only event ends.
-  - **Verify:** inspect a decompressed synthetic upload, compare summaries on two devices and confirm the original local fields remain intact. Update the [privacy notice](docs/privacy.html) and [guide](docs/guide.html).
+- [x] **Keep web addresses out of the sync.** [Activity export](src-tauri/src/sync/merge.rs) leaves the URL out of the outgoing copy; the source database is untouched. Days already uploaded are rewritten once, and their old Drive revisions go with them ([`remove_addresses`](src-tauri/src/sync/mod.rs)).
+  - **Decided (2026-12-24):** only addresses, for everybody, with no option to choose. Window titles, site names and workspaces are still sent.
+  - **Left out:** addresses other computers had already imported stay in their local databases.
 - [x] **Confirm disconnection.** Return keychain and settings failures through [Google integration](src-tauri/src/sync/google.rs), [sync state](src-tauri/src/sync/mod.rs) and [the command](src-tauri/src/lib.rs). Stop scheduling uploads, coordinate with in-flight sync and reflect partial failures in Settings. Distinguish local disconnect from revoking Google access.
   - **Verify:** test successful removal, already absent credentials, unavailable keychain and restart. Never claim successful removal after a failed operation.
 - [x] **Add an explicit pause.** Offer `15 minutes`, `1 hour`, `Until tomorrow` and `Resume` from the tray. Close the current event, show the resume time, and respect the deadline after sleep or restart. No retrospective deletion or automatic manual entry.

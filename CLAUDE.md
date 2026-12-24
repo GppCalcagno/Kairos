@@ -156,7 +156,7 @@ Scope **`drive.file`** (+ `openid email` to show the account): the app only acce
 ```
 My Drive/Kairos/
 ├── state-<deviceId>.json                    # all projects + labels this computer knows (tombstones included)
-├── activity-<deviceId>-<YYYY-MM-DD>.json.gz # one UTC day of that computer's activity
+├── activity-<deviceId>-<YYYY-MM-DD>.json.gz # one UTC day of that computer's activity (titles yes, URLs no)
 └── recap-<deviceId>-<YYYY>-W<nn>.json       # weekly recap for /life-recap (recap.rs), all computers' data
 ```
 
@@ -173,7 +173,9 @@ My Drive/Kairos/
 
 **Weekly recap** (`recap.rs`, tested): what the `/life-recap` skill reads. Monday–Sunday in local time, same numbers as the Dashboard (`dashboard::build`), names instead of ids, minutes instead of ms: totals (active / labeled / unlabeled), time per project, per computer, per day (with that day's labels: time, project, description, manual), and the app → site / VS Code project breakdown. **No window titles or URLs.** Every computer writes its own copy with the data of all computers (after sync they have the same data): for a week, read the most recently modified one. Weeks with no activity and no labels get no file.
 
-Each device writes only its own files: no write conflicts. Offline-first. Deletions travel as tombstones. Known limits: a project created with the same name on two computers before syncing appears twice (archive one); labels made on two computers for the same moment can overlap.
+**URLs are not uploaded** (user's choice, 2026-12-24; window titles still are): `export_activity_day` leaves them out, and they stay in the database of the computer that recorded them. Older versions did upload them, so each computer once (setting `sync_addresses_removed`) takes them out of **every** `activity-` file in the folder, also those of a computer no longer in use (`sync::remove_addresses`): new copy with the same date, then permanent delete of the original, because Drive keeps the old versions of an updated file for weeks. A computer still running an older version keeps uploading them until it is updated.
+
+Each device writes only its own files (except for that clean-up): no write conflicts. Offline-first. Deletions travel as tombstones. Known limits: a project created with the same name on two computers before syncing appears twice (archive one); labels made on two computers for the same moment can overlap.
 
 **Google login (desktop OAuth, `sync/google.rs`):**
 - Loopback redirect on `127.0.0.1:<random port>` + **PKCE** + `state`; browser opened with `tauri-plugin-opener`. Refresh token in the OS keychain via `keyring` v3 (service `dev.peppos.kairos` / `-dev`).
@@ -230,7 +232,8 @@ CREATE TABLE activity_events (
   end_ms       INTEGER NOT NULL,
   app          TEXT NOT NULL,     -- normalized name: "VS Code", "Chrome"
   title        TEXT,              -- raw title (debug)
-  url          TEXT,              -- URL without ?query and #fragment (older rows may have them)
+  url          TEXT,              -- URL without ?query and #fragment (older rows may have them); never synced,
+                                  -- so NULL for other computers' events (older rows may have it)
   context_kind TEXT,              -- NULL | 'site' | 'workspace'
   context      TEXT               -- "reddit.com" | "robopack"
 );

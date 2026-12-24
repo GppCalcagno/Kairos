@@ -345,9 +345,13 @@ impl Drive {
     }
 
     /// Creates a file in the folder (metadata + content in one multipart request).
-    pub fn create(&self, folder_id: &str, name: &str, mime: &str, content: &[u8]) -> R<()> {
+    /// `modified_time`: the date to give it, instead of now.
+    pub fn create(&self, folder_id: &str, name: &str, mime: &str, content: &[u8], modified_time: Option<&str>) -> R<()> {
         let boundary = format!("kairos-{}", uuid::Uuid::new_v4().simple());
-        let meta = serde_json::json!({ "name": name, "parents": [folder_id] }).to_string();
+        let mut meta = serde_json::json!({ "name": name, "parents": [folder_id] });
+        if let Some(t) = modified_time {
+            meta["modifiedTime"] = t.into();
+        }
         let mut body = Vec::with_capacity(content.len() + 512);
         body.extend_from_slice(
             format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: {mime}\r\n\r\n")
@@ -377,6 +381,17 @@ impl Drive {
             .query("uploadType", "media")
             .query("fields", "id")
             .send(content)
+            .map_err(|e| e.to_string())?)?;
+        Ok(())
+    }
+
+    /// Deletes a file for good, with all its older versions (no trash).
+    pub fn delete(&self, file_id: &str) -> R<()> {
+        ok(self
+            .agent
+            .delete(format!("{DRIVE_URL}/{file_id}"))
+            .header("Authorization", &self.bearer)
+            .call()
             .map_err(|e| e.to_string())?)?;
         Ok(())
     }

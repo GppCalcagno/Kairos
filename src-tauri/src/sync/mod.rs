@@ -5,8 +5,9 @@
 //! wakes up, and otherwise every 15 minutes (30 on battery). A sync downloads
 //! the files other computers changed and merges them, then uploads only what
 //! changed: this computer's state (projects + labels), its days of activity and
-//! the weekly recaps for the `/life-recap` skill. Each computer only ever writes
-//! its own files, so there are no conflicting writes on Drive.
+//! the weekly recaps for the `/life-recap` skill. Each computer only writes its
+//! own files, so there are no conflicting writes on Drive (one exception, once:
+//! `remove_addresses`).
 
 pub mod google;
 pub mod merge;
@@ -250,6 +251,8 @@ fn gzip(bytes: &[u8]) -> google::R<Vec<u8>> {
     enc.finish().map_err(|e| e.to_string())
 }
 
+const DISCONNECTED: &str = "Disconnected during the sync.";
+
 /// Short fingerprint of a file's content, to skip uploading it again unchanged.
 fn fingerprint(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD_NO_PAD.encode(Sha256::digest(bytes))
@@ -264,6 +267,38 @@ fn gunzip(bytes: &[u8]) -> google::R<Vec<u8>> {
     let mut out = Vec::new();
     GzDecoder::new(bytes).read_to_end(&mut out).map_err(|e| e.to_string())?;
     Ok(out)
+}
+
+/// Older versions of Kairos also uploaded web addresses. Takes them out of every
+/// activity file in the folder, whichever computer wrote it: one that is no
+/// longer used would never clean its own. The file is replaced, not updated,
+/// because Drive keeps the older versions of an updated file for weeks. The new
+/// copy is made first: a sync interrupted here leaves a duplicate, never a hole.
+fn remove_addresses(
+    drive: &google::Drive,
+    folder: &str,
+    files: &[google::DriveFile],
+    still_connected: &dyn Fn() -> bool,
+) -> google::R<()> {
+    for f in files.iter().filter(|f| f.name.starts_with("activity-")) {
+        let json = gunzip(&drive.download(&f.id)?).unwrap_or_default();
+        // Unreadable files are left alone: the sync reports them.
+        let Some(clean) = serde_json::from_slice::<merge::ActivityFile>(&json)
+            .ok()
+            .filter(|a| a.format_version <= merge::FORMAT_VERSION)
+            .and_then(merge::without_addresses)
+        else {
+            continue;
+        };
+        if !still_connected() {
+            return Err(DISCONNECTED.into());
+        }
+        let content = gzip(&serde_json::to_vec(&clean).map_err(|e| e.to_string())?)?;
+        // Same date as the original: it tells when that computer last synced.
+        drive.create(folder, &f.name, "application/gzip", &content, Some(&f.modified_time))?;
+        drive.delete(&f.id)?;
+    }
+    Ok(())
 }
 
 /// One full sync. Returns the known devices, and a warning about files of other
@@ -282,7 +317,15 @@ fn run_once(
     }
     let drive = google::Drive::new(&token.as_ref().expect("just set").0);
     let folder = drive.folder(FOLDER)?;
-    let files = drive.files_in(&folder)?;
+    let mut files = drive.files_in(&folder)?;
+
+    // Once on each computer, so also after the last one has been updated.
+    let addresses_removed = db::get_setting(&lock(db), "sync_addresses_removed").map_err(|e| e.to_string())?;
+    if addresses_removed.is_none() {
+        remove_addresses(&drive, &folder, &files, still_connected)?;
+        files = drive.files_in(&folder)?;
+        db::set_setting(&lock(db), "sync_addresses_removed", "1").map_err(|e| e.to_string())?;
+    }
 
     #[allow(clippy::type_complexity)]
     let (mut seen, since, mut devices, uploaded): (HashMap<String, String>, i64, Vec<DeviceInfo>, HashMap<String, String>) = {
@@ -355,11 +398,11 @@ fn run_once(
     let existing: HashMap<&str, &str> = files.iter().map(|f| (f.name.as_str(), f.id.as_str())).collect();
     let upload = |name: &str, mime: &str, content: &[u8]| -> google::R<()> {
         if !still_connected() {
-            return Err("Disconnected during the sync.".into());
+            return Err(DISCONNECTED.into());
         }
         match existing.get(name) {
             Some(id) => drive.update(id, mime, content),
-            None => drive.create(&folder, name, mime, content),
+            None => drive.create(&folder, name, mime, content, None),
         }
     };
     // Uploads only if `basis` (the content minus timestamps) changed since the last upload.

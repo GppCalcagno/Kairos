@@ -64,10 +64,10 @@
     <p>Everything is kept in a SQLite file on your computer (<code>kairos.db</code>, in the app's data folder, shown in <em>Settings</em>). Kairos never deletes your activity automatically.</p>
 
     <h2 id="google">Google Drive sync (optional)</h2>
-    <div class="callout">Synced activity includes window titles, web addresses, workspace names and device information. These can identify documents or clients. Weekly recaps include project names and descriptions but omit raw titles and addresses.</div>
+    <div class="callout">Synced activity includes window titles, website names (such as <code>github.com</code>), workspace names and device information. These can identify documents or clients. Full web addresses are not synced: they stay on the computer that recorded them. Earlier versions did sync them; after an update, Kairos removes them from the files already in your Drive. Weekly recaps include project names and descriptions but omit raw titles.</div>
     <p>If you choose <strong>Connect</strong> next to Google Drive in Settings, you sign in with Google and grant Kairos these permissions:</p>
     <ul>
-      <li><strong><code>drive.file</code></strong>: create and update files in your Google Drive, limited to the files Kairos itself creates. Kairos cannot see, read or change any other file in your Drive.</li>
+      <li><strong><code>drive.file</code></strong>: create, update and delete files in your Google Drive, limited to the files Kairos itself creates. Kairos cannot see, read or change any other file in your Drive.</li>
       <li><strong><code>openid</code> and <code>email</code></strong>: know which Google account is connected, to show it in Settings.</li>
     </ul>
     <p>Kairos uses these permissions only to keep your computers in sync: it uploads your projects, labels and activity to a <code>Kairos</code> folder in your Drive, and downloads the files your other computers put there. The data goes directly from your computer to Google; it does not pass through any server of ours. The sign-in token is stored in your system's secure keychain (macOS Keychain or Windows Credential Manager).</p>
