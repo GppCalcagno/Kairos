@@ -83,7 +83,7 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
   const nameOf = (id: string) => byId.get(id)?.name ?? "Deleted project";
   const colorOf = (id: string) => tone(byId.get(id)?.color);
 
-  const covered = data && coverage(data);
+  const percent = data && coverage(data);
 
   return (
     <div className="dashboard">
@@ -116,14 +116,14 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
         </p>
       )}
 
-      {data && covered && (
+      {data && (
         <>
           <div className="tiles">
             <Tile label="Active time" value={fmtDuration(data.active_ms)} note="tracked on your computers" />
             <Tile
-              label="Labeled active"
-              value={fmtDuration(covered.labeledMs)}
-              note={covered.percent === null ? "no active time" : `${covered.percent}% of active time`}
+              label="Labeled"
+              value={fmtDuration(data.labeled_ms)}
+              note={percent === null ? "manual activities included" : `${percent}% of active time`}
             />
             <Tile label="Unlabeled" value={fmtDuration(data.unlabeled_ms)} note="active time without a label" />
           </div>
@@ -144,12 +144,6 @@ export function Dashboard({ onOpenDay }: { onOpenDay: (dayStartMs: number) => vo
           <div className="dash-columns">
             <section className="card">
               <h2>Projects</h2>
-              {data.labeled_ms > 0 && (
-                <p className="hint card-note">
-                  {fmtDuration(data.labeled_ms)} in total
-                  {data.manual_ms > 0 && <>, of which {fmtDuration(data.manual_ms)} added by hand</>}
-                </p>
-              )}
               {data.projects.length === 0 ? (
                 <p className="hint">No labels in this period.</p>
               ) : (

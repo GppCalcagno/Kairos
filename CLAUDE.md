@@ -202,8 +202,8 @@ Shows **what happened** in the chosen period, with no analysis or advice.
 
 **Content:**
 - **Active time = time covered by any computer, counted once** (`summary::union`): a video on the PC during work on the Mac is one hour, not two. Same for session and summary totals; per-computer splits (recap `devices`) are not merged.
-- Three tiles: **active time**, **labeled active** (= active − unlabeled, with its %) and **unlabeled time**. The same three numbers of one day are in the strip above the Timeline (`coverage` in `format.ts`);
-- **Time per project**, from labels, with the total and how much of it was added by hand (`manual_ms`; it can overlap active time, so it is never obtained by subtraction);
+- Three tiles: **active time**, **labeled time** (manual activities included, with % of active time covered) and **unlabeled time**. The same three numbers of one day are in the strip above the Timeline. Manual time is **not** shown apart (user's choice, 2026-12-24);
+- **Time per project**, from labels;
 - **Time per day** (periods of 2+ days): bars stacked by project (largest at the bottom), unlabeled time in neutral gray on top, legend below, tooltip with the breakdown on hover;
 - **Apps, sites and VS Code projects**: the hierarchical summary of §4 over the whole period;
 - device filter (all, Mac, Windows): **after sync** (step 6), when there is more than one device.

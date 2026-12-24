@@ -33,8 +33,6 @@ pub struct Dashboard {
     /// All labeled time, manual activities included.
     pub labeled_ms: i64,
     pub unlabeled_ms: i64,
-    /// The part of `labeled_ms` added by hand (it can overlap tracked time).
-    pub manual_ms: i64,
     pub projects: Vec<ProjectTime>,
     pub days: Vec<DayStat>,
     /// Apps / sites / workspaces over the whole period.
@@ -102,11 +100,6 @@ pub fn build(events: &[EventRow], labels: &[LabelView], bounds: &[i64]) -> Dashb
         active_ms: days.iter().map(|d| d.active_ms).sum(),
         labeled_ms: projects.iter().map(|p| p.ms).sum(),
         unlabeled_ms: days.iter().map(|d| d.unlabeled_ms).sum(),
-        manual_ms: labels
-            .iter()
-            .filter(|l| l.source == "manual")
-            .map(|l| overlap(l.start_ms, l.end_ms, from, to))
-            .sum(),
         projects,
         days,
         summary: summary::summarize(events, from, to),
@@ -150,9 +143,11 @@ mod tests {
     fn per_day_and_totals() {
         // Day 1: 09–13 active, 09–11 Work. Day 2: 10–12 active, 10–12 Prod, plus a manual 14–15 Work.
         let events = vec![ev(9, 13), ev(DAY / H + 10, DAY / H + 12)];
-        let mut meeting = label("work", DAY / H + 14, DAY / H + 15);
-        meeting.source = "manual".into();
-        let labels = vec![label("work", 9, 11), label("prod", DAY / H + 10, DAY / H + 12), meeting];
+        let labels = vec![
+            label("work", 9, 11),
+            label("prod", DAY / H + 10, DAY / H + 12),
+            label("work", DAY / H + 14, DAY / H + 15),
+        ];
         let d = build(&events, &labels, &[0, DAY, 2 * DAY]);
         assert_eq!(d.days.len(), 2);
         assert_eq!((d.days[0].active_ms, d.days[0].unlabeled_ms), (4 * H, 2 * H));
@@ -162,7 +157,6 @@ mod tests {
         assert_eq!(d.active_ms, 6 * H);
         assert_eq!(d.labeled_ms, 5 * H); // manual hour included
         assert_eq!(d.unlabeled_ms, 2 * H);
-        assert_eq!(d.manual_ms, H);
         assert_eq!(d.projects[0], ProjectTime { project_id: "work".into(), ms: 3 * H });
         assert_eq!(d.summary.active_ms, 6 * H);
     }
@@ -179,10 +173,8 @@ mod tests {
 
     #[test]
     fn a_day_with_only_manual_time() {
-        let mut l = label("work", 9, 11);
-        l.source = "manual".into();
-        let d = build(&[], &[l], &[0, DAY]);
-        assert_eq!((d.active_ms, d.unlabeled_ms, d.labeled_ms, d.manual_ms), (0, 0, 2 * H, 2 * H));
+        let d = build(&[], &[label("work", 9, 11)], &[0, DAY]);
+        assert_eq!((d.active_ms, d.unlabeled_ms, d.labeled_ms), (0, 0, 2 * H));
     }
 
     #[test]

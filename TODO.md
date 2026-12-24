@@ -38,8 +38,7 @@ Ticked items are implemented on `main` (2026-12-24) but not released yet; the ot
   - **Verify:** at 640 × 400, 850 × 600 and 1000 × 700, all toolbar actions and save controls remain reachable without horizontal scrolling. Include long names and activity outside working hours.
 - [x] **Improve contrast and keyboard access.** Keep the bright orange brand; use a separate action color such as `#C2410C` with white text in light mode. Provide focus indicators, keyboard-selectable sessions, Enter to open, Escape to dismiss and editable start/end fields as an alternative to dragging.
   - **Verify:** normal text reaches 4.5:1 in both themes. Complete a label using only the keyboard. Shortcuts must not intercept typing.
-- [x] **Separate coverage from project totals.** In [Dashboard](src/views/Dashboard.tsx), show `Active`, `Labeled active` and `Unlabeled`. Compute labeled active as active minus unlabeled. Show manual duration separately and retain existing project totals and recap semantics. Do not infer manual time by subtraction: manual ranges can overlap tracked activity.
-  - **Verify:** 6 h active, 4 h covered and 1 h manual outside activity display as 6 h / 4 h / 2 h, 67% coverage and 5 h of project time. Also test overlapping devices and a manual-only day.
+- **Dropped (2026-12-24): separate coverage from project totals.** The user wants one "Labeled" number, manual activities included, in the Dashboard and in the day strip.
 
 ## P2 — Optimize measured bottlenecks
 
@@ -55,4 +54,4 @@ Ticked items are implemented on `main` (2026-12-24) but not released yet; the ot
 - [x] Add focused frontend tests for navigation failures, stale replies, coverage and keyboard operation. Run them with `npm test`.
 - [ ] Run `npm run build`, then `cargo test` and `cargo clippy` from `src-tauri`. Recheck sleep, idle, lock, browser context and tracking recovery on real Windows and macOS machines.
 - [ ] Exercise offline edits, reconnect, simultaneous labels on two devices and account changes with test accounts. Flag conflicting labels for user review rather than silently choosing a project.
-- [ ] Update the user guide only as features ship. For the next release: pause from the tray, daily totals, typing the range, keyboard use, "Labeled active" in the dashboard, disconnect. Keep the mockup labeled as a proposal until it matches the released app.
+- [ ] Update the user guide only as features ship. For the next release: pause from the tray, daily totals, typing the range, keyboard use, disconnect. Keep the mockup labeled as a proposal until it matches the released app.

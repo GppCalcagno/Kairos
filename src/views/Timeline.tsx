@@ -48,15 +48,9 @@ function dominantLabel(s: Session, labels: Label[]): Label | undefined {
 
 /** Active / labeled / unlabeled time of the day, always visible whatever is selected. */
 function CoverageStrip({ totals }: { totals: Dashboard }) {
-  const { labeledMs, percent } = coverage(totals);
-  const byHand = totals.manual_ms > 0 && <span className="strip-note">{fmtDuration(totals.manual_ms)} added by hand</span>;
-  if (percent === null) {
-    return (
-      <>
-        <span className="strip-note">No activity recorded on this day.</span>
-        {byHand}
-      </>
-    );
+  const percent = coverage(totals);
+  if (percent === null && totals.labeled_ms === 0) {
+    return <span className="strip-note">No activity recorded on this day.</span>;
   }
   return (
     <>
@@ -64,18 +58,19 @@ function CoverageStrip({ totals }: { totals: Dashboard }) {
         <strong>{fmtDuration(totals.active_ms)}</strong> active
       </span>
       <span className="figure">
-        <strong>{fmtDuration(labeledMs)}</strong> labeled
+        <strong>{fmtDuration(totals.labeled_ms)}</strong> labeled
       </span>
       <span className="figure">
         <strong>{fmtDuration(totals.unlabeled_ms)}</strong> unlabeled
       </span>
-      {byHand}
-      <span className="strip-cover">
-        <span className="strip-bar">
-          <span style={{ width: `${percent}%` }} />
+      {percent !== null && (
+        <span className="strip-cover">
+          <span className="strip-bar">
+            <span style={{ width: `${percent}%` }} />
+          </span>
+          <strong>{percent}% covered</strong>
         </span>
-        <strong>{percent}% covered</strong>
-      </span>
+      )}
     </>
   );
 }

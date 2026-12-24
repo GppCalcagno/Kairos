@@ -346,7 +346,6 @@ button.link:disabled { opacity: 0.35; }
 .tile-value { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; margin: 2px 0; font-variant-numeric: tabular-nums; }
 .tile-note { font-size: 12px; color: var(--muted); }
 .card { padding: 4px 18px 16px; }
-.card-note { margin: -4px 0 12px; }
 .dash-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 
 .project-bars { display: flex; flex-direction: column; gap: 10px; }

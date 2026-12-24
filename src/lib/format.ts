@@ -79,10 +79,9 @@ export function timeOnDay(day: Date, hhmm: string): number {
   return new Date(day).setHours(h, m, 0, 0);
 }
 
-/** How much of the tracked time has a label. Percent is null without tracked time. */
-export function coverage(t: { active_ms: number; unlabeled_ms: number }): { labeledMs: number; percent: number | null } {
-  const labeledMs = t.active_ms - t.unlabeled_ms;
-  return { labeledMs, percent: t.active_ms > 0 ? Math.round((labeledMs / t.active_ms) * 100) : null };
+/** Percent of the tracked time that has a label; null without tracked time. */
+export function coverage(t: { active_ms: number; unlabeled_ms: number }): number | null {
+  return t.active_ms > 0 ? Math.round(((t.active_ms - t.unlabeled_ms) / t.active_ms) * 100) : null;
 }
 
 /** Local midnights from `first` to the day after `last` (N days → N+1 bounds). */

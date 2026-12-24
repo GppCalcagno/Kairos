@@ -32,7 +32,6 @@ const totals = (day: Date, t: Partial<Dashboard>): Dashboard => ({
   active_ms: 0,
   labeled_ms: 0,
   unlabeled_ms: 0,
-  manual_ms: 0,
   projects: [],
   days: [],
   summary: summary(day.getTime(), day.getTime() + HOUR_MS, ""),
@@ -172,21 +171,19 @@ test("a write error replaces the healthy status", async () => {
   expect(screen.queryByText("Tracking")).toBeNull();
 });
 
-test("the dashboard keeps coverage and project time apart", async () => {
+test("the dashboard counts manual activities as labeled time", async () => {
   mock.day.mockResolvedValue(dayWith(today, "App"));
   // 6 h active, 4 h of them labeled, plus 1 h added by hand outside activity.
-  mock.dashboard.mockResolvedValue(
-    totals(today, { active_ms: 6 * HOUR_MS, unlabeled_ms: 2 * HOUR_MS, labeled_ms: 5 * HOUR_MS, manual_ms: HOUR_MS }),
-  );
+  mock.dashboard.mockResolvedValue(totals(today, { active_ms: 6 * HOUR_MS, unlabeled_ms: 2 * HOUR_MS, labeled_ms: 5 * HOUR_MS }));
   render(<App />);
   fireEvent.click(screen.getByText("Dashboard"));
   await screen.findByText("67% of active time");
   const values = [...document.querySelectorAll(".tile-value")].map((e) => e.textContent);
-  expect(values).toEqual(["6h 00m", "4h 00m", "2h 00m"]);
-  expect(screen.getByText(/in total/).textContent).toBe("5h 00m in total, of which 1h 00m added by hand");
+  expect(values).toEqual(["6h 00m", "5h 00m", "2h 00m"]);
+  expect(screen.queryByText(/by hand/)).toBeNull();
 });
 
 test("no percentage without tracked time", () => {
-  expect(coverage({ active_ms: 0, unlabeled_ms: 0 })).toEqual({ labeledMs: 0, percent: null });
-  expect(coverage({ active_ms: 4 * HOUR_MS, unlabeled_ms: HOUR_MS }).percent).toBe(75);
+  expect(coverage({ active_ms: 0, unlabeled_ms: 0 })).toBeNull();
+  expect(coverage({ active_ms: 4 * HOUR_MS, unlabeled_ms: HOUR_MS })).toBe(75);
 });

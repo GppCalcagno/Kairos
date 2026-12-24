@@ -96,11 +96,9 @@ export type Dashboard = {
   from_ms: number;
   to_ms: number;
   active_ms: number;
-  /** All project time, manual activities included. */
+  /** All labeled time, manual activities included. */
   labeled_ms: number;
   unlabeled_ms: number;
-  /** The part of `labeled_ms` added by hand (it can overlap active time). */
-  manual_ms: number;
   projects: ProjectTime[];
   days: DayStat[];
   summary: Summary;
